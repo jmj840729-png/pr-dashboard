@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>구매요청 대시보드</title>
+<!-- 엑셀 파일을 브라우저에서 읽는 라이브러리 (SheetJS) -->
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<!--
+  ================================================================
+  구매요청 대시보드 (ERP 3개 파일 버전)
+  - 재고현황 / 판매현황 / 구매현황 / 품목등록리스트 엑셀을 [ERP 데이터] 버튼으로 한 번에 불러옵니다.
+    (품목등록리스트는 선택: 있으면 품명·품목구분을 이 파일 기준으로 씀)
+  - 불러온 결과(품목별 요약)는 이 브라우저에 저장되어 다음에 열 때도 남아 있습니다.
+  - 계산 규칙은 아래 <script>의 "계산 규칙" 부분에 모두 모여 있어요.
+  ================================================================
+-->
+<style>
+  :root {
+    --navy:#1b2a41; --accent:#2f8f9d; --bg:#f4f6f8; --card:#fff; --line:#e2e6ea;
+    --text:#1f2933; --muted:#7b8794; --red:#d64545; --brown:#a0612b; --green:#2b8a3e;
+    --team-개발:#3b5bdb; --team-자재:#d9822b; --team-생산:#2b8a3e; --team-품질:#7048e8;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Pretendard","Malgun Gothic",sans-serif; background:var(--bg); color:var(--text); font-size:14px; }
+  header { background:var(--navy); color:#fff; padding:16px 28px; display:flex; align-items:center; gap:12px; border-bottom:3px solid var(--accent); flex-wrap:wrap; }
+  header h1 { margin:0; font-size:20px; }
+  header .sub { color:#b8c4d0; font-size:13px; }
+  header .spacer { flex:1; }
+  .btn { border:1px solid var(--line); background:#fff; color:var(--text); padding:8px 14px; border-radius:6px; cursor:pointer; font-size:13px; font-family:inherit; }
+  .btn:hover { background:#f0f2f4; }
+  .btn.primary { background:var(--navy); color:#fff; border-color:var(--navy); }
+  header .btn { background:transparent; color:#fff; border-color:#4a5a70; }
+  header .btn:hover { background:#2a3c57; }
+  header .btn.erp { background:var(--accent); border-color:var(--accent); }
+
+  .status-bar { padding:8px 28px; font-size:12px; color:var(--muted); background:#fff; border-bottom:1px solid var(--line); }
+  .status-bar.warn { background:#fff4e6; color:#a0612b; }
+  .status-bar b { color:var(--text); }
+
+  main { padding:18px 28px; max-width:1500px; margin:0 auto; }
+  .tabs { display:flex; gap:8px; margin-bottom:16px; }
+  .tab { padding:9px 16px; border:1px solid var(--line); background:#fff; border-radius:8px; cursor:pointer; font-size:14px; }
+  .tab.on { background:var(--navy); color:#fff; border-color:var(--navy); }
+  .tab .badge { background:var(--red); color:#fff; border-radius:999px; padding:0 7px; font-size:11px; margin-left:4px; }
+  .page { display:none; } .page.on { display:block; }
+
+  .board { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px; margin-bottom:16px; }
+  .board-head { display:flex; justify-content:space-between; align-items:baseline; margin-bottom:12px; }
+  .board-head h2 { margin:0; font-size:16px; }
+  .muted { color:var(--muted); font-size:12px; }
+  .cards { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; }
+  .card { border:1px solid var(--line); border-radius:8px; padding:14px; }
+  .card .label { color:var(--accent); font-size:12px; }
+  .card .num { font-size:28px; font-weight:700; margin:6px 0 2px; }
+
+  .layout { display:grid; grid-template-columns:330px 1fr; gap:16px; align-items:start; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px; }
+  .form label { display:block; font-size:12px; color:var(--muted); margin:12px 0 6px; }
+  .req { color:var(--red); }
+  input, select, textarea { padding:9px 10px; border:1px solid var(--line); border-radius:6px; font-size:14px; font-family:inherit; background:#fff; }
+  .form input, .form textarea { width:100%; }
+  .form .row { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .team-pick { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .team-pick button { padding:10px; border:1px solid var(--line); border-radius:6px; background:#fff; cursor:pointer; font-size:14px; text-align:left; font-family:inherit; }
+  .team-pick button.on { border-color:var(--navy); background:var(--navy); color:#fff; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; vertical-align:middle; }
+  .item-info { margin-top:8px; padding:10px; border-radius:6px; font-size:12px; line-height:1.6; display:none; }
+  .item-info.show { display:block; }
+  .item-info.red { background:#fdecec; color:#a61e1e; }
+  .item-info.brown { background:#fbf1e6; color:#8a4f1c; }
+  .item-info.green { background:#ebfbee; color:#2b6a3a; }
+  .item-info.gray { background:#f1f3f5; color:#52606d; }
+  .error { color:var(--red); font-size:12px; min-height:16px; margin-top:10px; }
+  .submit { width:100%; margin-top:6px; padding:11px; background:var(--navy); color:#fff; border:0; border-radius:6px; font-size:15px; cursor:pointer; font-family:inherit; }
+  .cancel-edit { width:100%; margin-top:6px; display:none; }
+
+  .toolbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
+  .toolbar label { font-size:12px; color:var(--muted); }
+  .toolbar input[type=number] { width:70px; }
+  .chip { border:1px solid var(--line); background:#fff; border-radius:999px; padding:6px 12px; cursor:pointer; font-size:13px; }
+  .chip.on { background:var(--navy); color:#fff; border-color:var(--navy); }
+  .chip .cnt { background:#eef1f4; color:var(--muted); border-radius:999px; padding:1px 7px; margin-left:4px; font-size:11px; }
+  .chip.on .cnt { background:#3a4d6a; color:#fff; }
+  .grow { flex:1; }
+  table { width:100%; border-collapse:collapse; }
+  th { text-align:left; font-size:12px; color:var(--muted); font-weight:500; padding:10px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th.r, td.r { text-align:right; }
+  td { padding:10px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  td.code { font-family:Consolas,monospace; color:#52606d; white-space:nowrap; }
+  .sub2 { color:var(--muted); font-size:12px; margin-top:2px; }
+  td.memo { color:var(--muted); font-size:12px; max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .team-badge { font-size:12px; padding:3px 8px; border-radius:999px; background:#f1f3f5; white-space:nowrap; }
+  .status { display:inline-block; margin-top:4px; font-size:11px; padding:2px 8px; border-radius:999px; cursor:pointer; border:1px solid; white-space:nowrap; }
+  .status.s0 { color:#7b8794; border-color:#cbd2d9; background:#f5f7fa; }
+  .status.s1 { color:#3b5bdb; border-color:#bac8ff; background:#edf2ff; }
+  .status.s2 { color:#2b8a3e; border-color:#b2f2bb; background:#ebfbee; }
+  .m-red { color:var(--red); font-weight:600; } .m-brown { color:var(--brown); font-weight:600; } .m-green { color:var(--green); font-weight:600; }
+  .warn-tag { font-size:11px; color:#a0612b; background:#fff4e6; border-radius:4px; padding:1px 5px; margin-left:4px; }
+  tr.risk td { background:#fff7f7; }
+  .icon { border:1px solid var(--line); background:#fff; border-radius:4px; width:28px; height:28px; cursor:pointer; }
+  .empty { text-align:center; color:var(--muted); padding:40px 0; }
+  .hint { color:var(--muted); font-size:12px; margin-top:10px; }
+  .table-wrap { max-height:620px; overflow:auto; }
+  .table-wrap thead th { position:sticky; top:0; background:#fff; }
+  .bars { display:grid; grid-template-columns:repeat(12,1fr); gap:6px; align-items:end; height:160px; margin:12px 0 4px; }
+  .bar { background:var(--accent); border-radius:3px 3px 0 0; position:relative; min-height:1px; }
+  .bar span { position:absolute; top:-16px; left:0; right:0; text-align:center; font-size:10px; color:var(--muted); }
+  .bar-labels { display:grid; grid-template-columns:repeat(12,1fr); gap:6px; font-size:11px; color:var(--muted); text-align:center; }
+  .kv { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-top:12px; }
+  .loading { position:fixed; inset:0; background:rgba(27,42,65,.55); color:#fff; display:none; align-items:center; justify-content:center; font-size:18px; z-index:10; }
+  .loading.show { display:flex; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>구매요청 대시보드</h1>
+  <span class="sub">구매요청 · 발주 필요 · 판매 조회</span>
+  <span class="spacer"></span>
+  <button class="btn erp" id="btnErp">📦 ERP 데이터 불러오기</button>
+  <button class="btn" id="btnSave">💾 저장하기 (JSON 백업)</button>
+  <button class="btn" id="btnLoad">📂 불러오기 (JSON 복원)</button>
+  <input type="file" id="erpInput" accept=".xlsx,.xls" multiple hidden>
+  <input type="file" id="jsonInput" accept=".json" hidden>
+</header>
+<div class="status-bar" id="statusBar">ERP 데이터가 아직 없어요. [ERP 데이터 불러오기]를 눌러 재고현황·판매현황·구매현황·품목등록리스트 파일을 한 번에 선택하세요.</div>
+
+<main>
+  <div class="tabs">
+    <button class="tab on" data-page="pReq">📋 구매요청</button>
+    <button class="tab" data-page="pNeed">🧾 발주 필요 <span class="badge" id="needBadge" hidden></span></button>
+    <button class="tab" data-page="pSales">📈 판매 조회</button>
+  </div>
+
+  <!-- ===================== 1. 구매요청 ===================== -->
+  <section class="page on" id="pReq">
+    <section class="board">
+      <div class="board-head"><h2>구매요청 현황판</h2><span class="muted" id="nowTime"></span></div>
+      <div class="cards">
+        <div class="card"><div class="label">[ 전체 요청 ]</div><div class="num" id="cTotal">0</div><div class="muted" id="cTotalDesc">건</div></div>
+        <div class="card"><div class="label">[ 진행중 ]</div><div class="num" id="cIng">0</div><div class="muted" id="cIngDesc">건</div></div>
+        <div class="card"><div class="label">[ 완료 ]</div><div class="num" id="cDone">0</div><div class="muted">건 (입고완료)</div></div>
+        <div class="card"><div class="label">[ 종결 비율 ]</div><div class="num" id="cRate">0%</div><div class="muted" id="cRateDesc">입고완료 0 / 0건</div></div>
+      </div>
+    </section>
+
+    <div class="layout">
+      <section class="panel form">
+        <label>요청팀 <span class="req">*</span></label>
+        <div class="team-pick" id="teamPick"></div>
+        <div class="row">
+          <div><label>품목코드 <span class="req">*</span></label><input id="fCode" list="codeList" placeholder="코드 또는 품명 입력" autocomplete="off"></div>
+          <div><label>수량 <span class="req">*</span></label><input id="fQty" type="number" min="1" placeholder="0"></div>
+        </div>
+        <datalist id="codeList"></datalist>
+        <div class="item-info" id="itemInfo"></div>
+        <label>품명 <span class="req">*</span></label>
+        <input id="fName" placeholder="품목코드를 넣으면 자동으로 채워져요">
+        <div class="row">
+          <div><label>입고요청일 <span class="req">*</span></label><input id="fDue" type="date"></div>
+          <div><label>요청자 <span class="req">*</span></label><input id="fWho" placeholder="이름"></div>
+        </div>
+        <label>기타사항</label>
+        <textarea id="fMemo" rows="3" placeholder="규격, 납품처, 참고사항 등"></textarea>
+        <div class="error" id="formError"></div>
+        <button class="submit" id="btnSubmit">+ 구매요청 추가</button>
+        <button class="btn cancel-edit" id="btnCancelEdit">수정 취소</button>
+      </section>
+
+      <section class="panel">
+        <div class="toolbar">
+          <div id="filterChips" style="display:flex;gap:8px;flex-wrap:wrap"></div>
+          <span class="grow"></span>
+          <input id="reqSearch" placeholder="🔍 품목코드·품명·요청자 검색" style="width:230px">
+        </div>
+        <table>
+          <thead><tr><th>접수일 ▼</th><th>요청팀</th><th>품목코드</th><th>품명</th><th class="r">수량</th><th>입고요청일</th><th>기타사항</th><th></th></tr></thead>
+          <tbody id="reqBody"></tbody>
+        </table>
+        <p class="hint">상태 배지를 누르면 접수 → 발주 진행중 → 입고완료 순으로 바뀝니다. 소진 예상 색: <span class="m-red">2개월 미만</span> · <span class="m-brown">4개월 미만</span> · <span class="m-green">4개월 이상</span></p>
+      </section>
+    </div>
+  </section>
+
+  <!-- ===================== 2. 발주 필요 ===================== -->
+  <section class="page" id="pNeed">
+    <section class="panel">
+      <div class="board-head"><h2>발주가 필요한 품목</h2><span class="muted" id="needSummary"></span></div>
+      <div class="toolbar">
+        <label>위험 기준 <input type="number" id="setRisk" min="0.5" step="0.5" value="2"> 개월 미만</label>
+        <label>필요 재고 <input type="number" id="setNeed" min="1" step="1" value="3"> 개월치</label>
+        <label>품목구분 <select id="setType"></select></label>
+        <span class="grow"></span>
+        <input id="needSearch" placeholder="🔍 품목코드·품명 검색" style="width:220px">
+        <button class="btn" id="btnCsv">⬇ CSV 내보내기</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th><input type="checkbox" id="chkAll"></th><th>품목코드</th><th>품명</th><th>품목구분</th><th class="r">재고</th><th class="r">월평균 소요</th><th class="r">소진 예상</th><th class="r">부족 수량</th><th>최근 구매</th></tr></thead>
+          <tbody id="needBody"></tbody>
+        </table>
+      </div>
+      <div class="toolbar" style="margin-top:12px">
+        <span class="muted" id="selCount">0품목 선택됨</span><span class="grow"></span>
+        <button class="btn primary" id="btnToReq">+ 선택한 품목 구매요청에 담기</button>
+      </div>
+      <p class="hint">월평균 소요 = 최근 12개월 판매수량과 구매수량 중 큰 값 ÷ 12 (BOM 파일이 없어 원재료는 구매량으로 추정). 부족 수량 = 필요 재고 개월 × 월평균 − 재고. 소모품·기타·무형상품·잉곳/칩/황동봉은 제외.</p>
+    </section>
+  </section>
+
+  <!-- ===================== 3. 판매 조회 ===================== -->
+  <section class="page" id="pSales">
+    <section class="panel">
+      <div class="toolbar">
+        <input id="salesCode" list="codeList" placeholder="품목코드 또는 품명" style="width:320px" autocomplete="off">
+        <button class="btn primary" id="btnSalesGo">조회</button>
+      </div>
+      <div id="salesResult"><p class="empty">품목을 입력하면 최근 12개월 판매·구매 추이를 보여 드려요.</p></div>
+    </section>
+  </section>
+</main>
+<div class="loading" id="loading">엑셀 파일을 읽는 중이에요… (몇 초 걸려요)</div>
+
+<script>
+// =====================================================================
+// 0. 기본 설정
+// =====================================================================
+const KEY_REQ = "pr-dashboard-requests";   // 구매요청 목록 저장 이름
+const KEY_ERP = "pr-dashboard-erp";        // ERP 요약 데이터 저장 이름
+const TEAMS = ["개발","자재","생산","품질"];
+const STATUSES = ["접수","발주 진행중","입고완료"];
+// 발주 필요에서 빼는 품목: 코드가 이렇게 시작하거나, 품목구분이 무형상품인 것
+const EXCLUDE_CODE = /^(소모품|기타|INGOT|CHIP|BRASS)/;
+const EXCLUDE_TYPE = ["무형상품"];
+
+let requests = [];      // 구매요청 목록
+let erp = null;         // { meta:{...}, items:{ 코드:{n,t,s,m,ms[],mp[],lp} } }
+let selectedTeam = "", filterTeam = "전체", editingId = null;
+
+const $ = id => document.getElementById(id);
+const today = () => { const d=new Date(); d.setMinutes(d.getMinutes()-d.getTimezoneOffset()); return d.toISOString().slice(0,10); };
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = n => Math.round(n).toLocaleString();
+const shortDate = iso => { const [,m,d]=iso.split("-"); return `${+m}/${+d}`; };
+
+// 품목코드 정리: 공백 제거, 대문자, 끝의 ".0" 제거 (717062.0 → 717062)
+function normCode(c){ if(c===null||c===undefined) return ""; return String(c).trim().toUpperCase().replace(/\.0$/,""); }
+
+// =====================================================================
+// 1. 계산 규칙 (여기만 바꾸면 계산 방식이 바뀝니다)
+// =====================================================================
+// 월평균 소요: 최근 12개월 판매합계와 구매합계 중 큰 값 ÷ 12
+function monthlyUse(it){ const s=it.ms.reduce((a,b)=>a+b,0), p=it.mp.reduce((a,b)=>a+b,0); return Math.max(s,p,0)/12; }
+// 소진 예상(개월): 재고 ÷ 월평균 (재고가 음수면 0으로 봄)
+function monthsLeft(it){ const m=monthlyUse(it); return m>0 ? Math.max(it.s,0)/m : Infinity; }
+function colorOf(months){ return months<2 ? "red" : months<4 ? "brown" : "green"; }
+function excluded(code,it){ return EXCLUDE_CODE.test(code) || EXCLUDE_TYPE.includes(it.t); }
+
+// =====================================================================
+// 2. ERP 엑셀 읽기 → 품목별 요약 만들기
+// =====================================================================
+function toDate(v){
+  if(v instanceof Date) return v;
+  if(typeof v==="number") return new Date(Math.round((v-25569)*864e5)); // 엑셀 날짜 숫자
+  const d=new Date(String(v).trim().replace(/\./g,"-")); return isNaN(d)?null:d;
+}
+const ym = d => d.getFullYear()*12 + d.getMonth();   // 연·월을 숫자 하나로
+
+// 파일 안의 모든 시트를 읽어서 [시트 데이터, ...] 로 돌려줌
+async function readSheets(file){
+  const wb = XLSX.read(await file.arrayBuffer(), {cellDates:true});
+  return wb.SheetNames.map(name => XLSX.utils.sheet_to_json(wb.Sheets[name], {defval:null})).filter(rows=>rows.length>10);
+}
+
+// 열 이름을 보고 어떤 파일인지 알아냄
+function detectKind(rows){
+  const cols = Object.keys(rows[0]||{});
+  if(cols.includes("재고수량")) return "stock";
+  if(cols.includes("품목구분") && cols.includes("일자")) return "purchase";
+  if(cols.includes("품목구분") && cols.includes("품목명")) return "master";   // 품목등록리스트
+  if(cols.includes("품목명") && cols.includes("수량")) return "sales";
+  return null;
+}
+
+$("btnErp").onclick = () => $("erpInput").click();
+$("erpInput").onchange = async e => {
+  const files=[...e.target.files]; e.target.value="";
+  if(!files.length) return;
+  $("loading").classList.add("show");
+  try{
+    const got={};
+    // 시트마다 열 이름을 보고 어떤 데이터인지 판단 (파일 이름은 상관없음)
+    for(const f of files) for(const rows of await readSheets(f)){ const k=detectKind(rows); if(k && !got[k]) got[k]=rows; }
+    const missing=[["stock","재고현황"],["sales","판매현황"],["purchase","구매현황"]].filter(([k])=>!got[k]).map(([,n])=>n);
+    if(missing.length){ alert(`이 파일을 찾지 못했어요: ${missing.join(", ")}\n재고현황·판매현황·구매현황(+품목등록리스트)을 한 번에 선택해 주세요.`); return; }
+    erp = buildSummary(got);
+    localStorage.setItem(KEY_ERP, JSON.stringify(erp));
+    renderAll();
+  } catch(err){ console.error(err); alert("파일을 읽다가 문제가 생겼어요: "+err.message); }
+  finally{ $("loading").classList.remove("show"); }
+};
+
+function buildSummary({stock,sales,purchase,master}){
+  const items={};
+  const get = c => items[c] ||= {n:"",t:"",s:0,ms:Array(12).fill(0),mp:Array(12).fill(0),lp:"",nd:0};
+
+  // (1) 재고: 가장 최근 재고기준일만 사용, 창고별 수량을 합침
+  let stockDate=null;
+  for(const r of stock){ const d=toDate(r["재고기준일"]); if(d && (!stockDate||d>stockDate)) stockDate=d; }
+  const sKey = stockDate.toDateString();
+  for(const r of stock){
+    const d=toDate(r["재고기준일"]); if(!d || d.toDateString()!==sKey) continue;
+    const q=Number(r["재고수량"]); get(normCode(r["품목코드"])).s += isFinite(q)?q:0;
+  }
+
+  // (2) 판매·구매: 데이터 마지막 달 기준 최근 12개월을 월별로 집계
+  let endDate=null;
+  for(const r of [...sales,...purchase]){ const d=toDate(r["일자"]); if(d && (!endDate||d>endDate)) endDate=d; }
+  const endM = ym(endDate);
+  const add = (rows,field,isPur) => {
+    for(const r of rows){
+      const d=toDate(r["일자"]); const c=normCode(r["품목코드"]); if(!d||!c) continue;
+      const it=items[c]; if(!it) continue;   // 품목 기준은 재고현황: 재고현황에 없는 코드는 건너뜀
+      // 품명·품목구분은 가장 최근 거래 기준
+      if(r["품목명"] && d.getTime()>=it.nd){ it.n=String(r["품목명"]).trim(); it.nd=d.getTime(); }
+      if(isPur){ if(r["품목구분"]) it.t=r["품목구분"]; const iso=d.toISOString().slice(0,10); if(iso>it.lp) it.lp=iso; }
+      const idx = 11-(endM-ym(d)); if(idx<0||idx>11) continue;
+      const q=Number(r["수량"]); it[field][idx] += isFinite(q)?q:0;
+    }
+  };
+  // 구매는 품목구분 확보를 위해 날짜순으로 처리
+  add(sales,"ms",false); add(purchase,"mp",true);
+  for(const it of Object.values(items)) delete it.nd;
+
+  // (3) 품목등록리스트가 있으면 품명·품목구분은 그 파일을 우선 사용 ("[원재료]" → "원재료")
+  let unregistered=0;
+  if(master){
+    const reg={};
+    for(const r of master){ const c=normCode(r["품목코드"]); if(c) reg[c]=r; }
+    for(const [c,it] of Object.entries(items)){
+      const r=reg[c];
+      if(!r){ it.u=1; unregistered++; continue; }
+      if(r["품목명"]) it.n=String(r["품목명"]).trim();
+      if(r["품목구분"]) it.t=String(r["품목구분"]).replace(/[\[\]]/g,"").trim();
+    }
+  }
+
+  const iso = d => new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+  return { meta:{ stockDate:iso(stockDate), endDate:iso(endDate), loadedAt:new Date().toLocaleString("ko-KR"), endYM:endM,
+                  master:!!master, unregistered }, items };
+}
+
+// =====================================================================
+// 3. 저장 / 불러오기
+// =====================================================================
+function saveReq(){ localStorage.setItem(KEY_REQ, JSON.stringify(requests)); }
+function loadAll(){
+  requests = JSON.parse(localStorage.getItem(KEY_REQ)||"[]");
+  erp = JSON.parse(localStorage.getItem(KEY_ERP)||"null");
+}
+$("btnSave").onclick = () => {
+  const blob=new Blob([JSON.stringify(requests,null,2)],{type:"application/json"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=`구매요청_백업_${today()}.json`; a.click();
+};
+$("btnLoad").onclick = () => $("jsonInput").click();
+$("jsonInput").onchange = e => {
+  const f=e.target.files[0]; if(!f) return;
+  const rd=new FileReader();
+  rd.onload=()=>{ try{ const d=JSON.parse(rd.result); if(!Array.isArray(d)) throw 0;
+    if(confirm(`${d.length}건으로 현재 요청 목록을 바꿀까요?`)){ requests=d; saveReq(); renderReq(); } }
+    catch{ alert("올바른 백업 파일이 아니에요."); } };
+  rd.readAsText(f); e.target.value="";
+};
+
+// =====================================================================
+// 4. 상단 상태 표시 + 탭
+// =====================================================================
+function renderStatus(){
+  const bar=$("statusBar");
+  if(!erp){ bar.className="status-bar"; return; }
+  const m=erp.meta;
+  const gap=Math.round((new Date(m.endDate)-new Date(m.stockDate))/864e5);
+  bar.innerHTML = `ERP 데이터: 재고 기준일 <b>${m.stockDate}</b> · 판매/구매 마지막 일자 <b>${m.endDate}</b> · 품목 ${Object.keys(erp.items).length.toLocaleString()}개`
+    + (m.master ? ` · 품목등록 반영 (미등록 ${m.unregistered}개)` : ` · 품목등록리스트 없음(품명은 거래내역 기준)`)
+    + ` · 불러온 시각 ${m.loadedAt}`
+    + (gap>14 ? ` &nbsp;⚠ 재고가 판매/구매 데이터보다 <b>${gap}일</b> 오래됐어요. 소진 예상이 실제와 다를 수 있어요.` : "");
+  bar.className = "status-bar" + (gap>14?" warn":"");
+  // 자동완성 목록
+  $("codeList").innerHTML = Object.entries(erp.items).filter(([,it])=>it.n)
+    .map(([c,it])=>`<option value="${esc(c)}">${esc(it.n)}</option>`).join("");
+}
+document.querySelectorAll(".tab").forEach(t=>t.onclick=()=>{
+  document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("on",x===t));
+  document.querySelectorAll(".page").forEach(p=>p.classList.toggle("on",p.id===t.dataset.page));
+});
+
+// 입력값(코드 또는 품명)으로 품목 찾기
+function findItem(v){
+  if(!erp||!v) return null;
+  const c=normCode(v); if(erp.items[c]) return [c,erp.items[c]];
+  const hit=Object.entries(erp.items).find(([,it])=>it.n===v.trim());
+  return hit||null;
+}
+
+// =====================================================================
+// 5. 구매요청 입력폼
+// =====================================================================
+function renderTeamPick(){
+  $("teamPick").innerHTML = TEAMS.map(t=>`<button class="${t===selectedTeam?"on":""}" data-team="${t}"><span class="dot" style="background:var(--team-${t})"></span>${t}</button>`).join("");
+  $("teamPick").querySelectorAll("button").forEach(b=>b.onclick=()=>{selectedTeam=b.dataset.team; renderTeamPick();});
+}
+// 품목코드를 넣으면: 품명 자동 입력 + 재고·월평균·소진 예상 표시
+function showItemInfo(){
+  const box=$("itemInfo"); const v=$("fCode").value.trim();
+  if(!v){ box.className="item-info"; return; }
+  if(!erp){ box.className="item-info show gray"; box.textContent="ERP 데이터를 불러오면 재고와 소진 예상이 보여요."; return; }
+  const f=findItem(v);
+  if(!f){ box.className="item-info show red"; box.innerHTML="<b>미등록</b> · 재고현황에 없는 품목코드예요. 코드를 다시 확인해 주세요."; return; }
+  const [code,it]=f;
+  if($("fCode").value!==code) $("fCode").value=code;
+  if(it.n && !$("fName").value) $("fName").value=it.n;
+  const m=monthlyUse(it), left=monthsLeft(it), qty=Number($("fQty").value)||0;
+  if(m===0){ box.className="item-info show gray"; box.innerHTML=`재고 <b>${fmt(it.s)}</b> · 최근 12개월 판매·구매 없음`; return; }
+  box.className="item-info show "+colorOf(left);
+  box.innerHTML = `재고 <b>${fmt(it.s)}</b>${it.s<0?' <span class="warn-tag">확인필요</span>':''} · 월 <b>${fmt(m)}</b> · <b>${left.toFixed(1)}개월</b> 남음`
+    + (left<2?" (위험)":"")
+    + (qty>0 ? `<br>요청 ${fmt(qty)}개를 받으면 <b>${((Math.max(it.s,0)+qty)/m).toFixed(1)}개월</b>치가 됩니다 (+${(qty/m).toFixed(1)}개월)` : "");
+}
+$("fCode").addEventListener("input", showItemInfo);
+$("fCode").addEventListener("change", ()=>{ $("fName").value=""; showItemInfo(); });
+$("fQty").addEventListener("input", showItemInfo);
+
+function resetForm(){
+  ["fCode","fQty","fName","fWho","fMemo"].forEach(id=>$(id).value="");
+  $("fDue").value=today(); selectedTeam=""; editingId=null;
+  $("btnSubmit").textContent="+ 구매요청 추가"; $("btnCancelEdit").style.display="none";
+  $("formError").textContent=""; $("itemInfo").className="item-info"; renderTeamPick();
+}
+$("btnCancelEdit").onclick=resetForm;
+
+$("btnSubmit").onclick=()=>{
+  const item={ team:selectedTeam, code:normCode($("fCode").value), qty:Number($("fQty").value),
+    name:$("fName").value.trim(), due:$("fDue").value, who:$("fWho").value.trim(), memo:$("fMemo").value.trim() };
+  const miss=[]; if(!item.team)miss.push("요청팀"); if(!item.code)miss.push("품목코드"); if(!(item.qty>0))miss.push("수량");
+  if(!item.name)miss.push("품명"); if(!item.due)miss.push("입고요청일"); if(!item.who)miss.push("요청자");
+  if(miss.length){ $("formError").textContent=`필수값을 입력해 주세요: ${miss.join(", ")}`; return; }
+  if(erp && !erp.items[item.code] && !confirm(`${item.code}는 재고현황에 없는 코드예요. 그래도 등록할까요?`)) return;
+  const dup=requests.find(r=>r.code===item.code && r.status<2 && r.id!==editingId);
+  if(dup && !confirm(`${item.code}는 ${shortDate(dup.created)}에 이미 요청됐어요 (${dup.qty}개, ${STATUSES[dup.status]}). 그래도 등록할까요?`)) return;
+  if(editingId) Object.assign(requests.find(r=>r.id===editingId), item);
+  else requests.push({id:Date.now(), created:today(), status:0, ...item});
+  saveReq(); resetForm(); renderReq();
+};
+
+function startEdit(id){
+  const r=requests.find(x=>x.id===id); editingId=id; selectedTeam=r.team;
+  $("fCode").value=r.code; $("fQty").value=r.qty; $("fName").value=r.name; $("fDue").value=r.due; $("fWho").value=r.who; $("fMemo").value=r.memo;
+  $("btnSubmit").textContent="수정 저장"; $("btnCancelEdit").style.display="block"; renderTeamPick(); showItemInfo();
+  window.scrollTo({top:0,behavior:"smooth"});
+}
+
+// =====================================================================
+// 6. 구매요청 목록 + 현황판
+// =====================================================================
+function renderReq(){
+  const total=requests.length, done=requests.filter(r=>r.status===2).length, before=requests.filter(r=>r.status===0).length, ing=total-done;
+  const latest=requests.map(r=>r.created).sort().pop();
+  $("cTotal").textContent=total; $("cTotalDesc").textContent=latest?`건 · 최근 접수 ${shortDate(latest)}`:"건";
+  $("cIng").textContent=ing; $("cIngDesc").textContent=`건 · 발주 전 ${before} · 발주 진행 ${ing-before}`;
+  $("cDone").textContent=done; $("cRate").textContent=total?Math.round(done/total*100)+"%":"0%";
+  $("cRateDesc").textContent=`입고완료 ${done} / ${total}건`;
+  $("nowTime").textContent=new Date().toLocaleString("ko-KR")+" 기준";
+
+  $("filterChips").innerHTML=["전체",...TEAMS].map(t=>{ const n=t==="전체"?total:requests.filter(r=>r.team===t).length;
+    return `<button class="chip ${t===filterTeam?"on":""}" data-team="${t}">${t}<span class="cnt">${n}</span></button>`; }).join("");
+  $("filterChips").querySelectorAll(".chip").forEach(c=>c.onclick=()=>{filterTeam=c.dataset.team; renderReq();});
+
+  const q=$("reqSearch").value.trim().toLowerCase();
+  const rows=requests.filter(r=>filterTeam==="전체"||r.team===filterTeam)
+    .filter(r=>!q||[r.code,r.name,r.who].some(v=>v.toLowerCase().includes(q)))
+    .sort((a,b)=>b.created.localeCompare(a.created)||b.id-a.id);
+  if(!rows.length){ $("reqBody").innerHTML=`<tr><td colspan="8" class="empty">아직 구매요청이 없어요. 왼쪽에서 추가하거나 [발주 필요]에서 담아 보세요.</td></tr>`; return; }
+
+  $("reqBody").innerHTML=rows.map(r=>{
+    const it=erp?.items[r.code]; let stockLine="";
+    if(it){ const m=monthlyUse(it); if(m>0){ const left=monthsLeft(it);
+      stockLine=`<div class="sub2 m-${colorOf(left)}">재고 ${fmt(it.s)} · 월 ${fmt(m)} · ${left.toFixed(1)}개월</div>`; }
+      else stockLine=`<div class="sub2">재고 ${fmt(it.s)}</div>`; }
+    else if(erp) stockLine=`<div class="sub2 m-red">미등록 코드</div>`;
+    const plus = it && monthlyUse(it)>0 ? `<div class="sub2">+${(r.qty/monthlyUse(it)).toFixed(1)}개월</div>` : "";
+    const late=r.status<2 && r.due<today();
+    return `<tr>
+      <td>${shortDate(r.created)}</td>
+      <td><span class="team-badge"><span class="dot" style="background:var(--team-${esc(r.team)})"></span>${esc(r.team)}</span></td>
+      <td class="code">${esc(r.code)}</td>
+      <td><b>${esc(r.name)}</b><div class="sub2">요청: ${esc(r.who)}</div>${stockLine}</td>
+      <td class="r"><b>${fmt(r.qty)}</b>${plus}</td>
+      <td><span class="${late?"m-red":""}">${shortDate(r.due)}${late?" 지연":""}</span><br><span class="status s${r.status}" data-act="status" data-id="${r.id}">● ${STATUSES[r.status]}</span></td>
+      <td class="memo" title="${esc(r.memo)}">${esc(r.memo)||"-"}</td>
+      <td style="white-space:nowrap"><button class="icon" title="수정" data-act="edit" data-id="${r.id}">✎</button> <button class="icon" title="삭제" data-act="del" data-id="${r.id}">✕</button></td></tr>`;
+  }).join("");
+}
+$("reqBody").onclick=e=>{
+  const el=e.target.closest("[data-act]"); if(!el) return; const id=Number(el.dataset.id); const r=requests.find(x=>x.id===id);
+  if(el.dataset.act==="status"){ r.status=(r.status+1)%3; saveReq(); renderReq(); }
+  if(el.dataset.act==="edit") startEdit(id);
+  if(el.dataset.act==="del" && confirm(`"${r.name}" 요청을 삭제할까요?`)){ requests=requests.filter(x=>x.id!==id); saveReq(); renderReq(); }
+};
+$("reqSearch").oninput=renderReq;
+
+// =====================================================================
+// 7. 발주 필요
+// =====================================================================
+let needRows=[], checked=new Set();
+function calcNeed(){
+  if(!erp) return [];
+  const risk=Number($("setRisk").value)||2, needM=Number($("setNeed").value)||3;
+  const pending=new Set(requests.filter(r=>r.status<2).map(r=>r.code));
+  return Object.entries(erp.items).filter(([c,it])=>!excluded(c,it)).map(([c,it])=>{
+    const m=monthlyUse(it), left=monthsLeft(it);
+    return {c,u:it.u,n:it.n||"(품명 없음)",t:it.t||"판매품",s:it.s,m,left,short:Math.ceil(needM*m-Math.max(it.s,0)),lp:it.lp,req:pending.has(c)};
+  }).filter(r=>r.m>0 && r.left<risk).sort((a,b)=>a.left-b.left||b.m-a.m);
+}
+function renderNeed(){
+  if(!erp){ $("needBody").innerHTML=`<tr><td colspan="9" class="empty">ERP 데이터를 먼저 불러와 주세요.</td></tr>`; return; }
+  needRows=calcNeed();
+  const types=[...new Set(needRows.map(r=>r.t))].sort(); const cur=$("setType").value||"전체";
+  $("setType").innerHTML=["전체",...types].map(t=>`<option ${t===cur?"selected":""}>${esc(t)}</option>`).join("");
+  $("needBadge").hidden=!needRows.length; $("needBadge").textContent=needRows.length;
+  const q=$("needSearch").value.trim().toLowerCase(), ty=$("setType").value;
+  const rows=needRows.filter(r=>ty==="전체"||r.t===ty).filter(r=>!q||r.c.toLowerCase().includes(q)||r.n.toLowerCase().includes(q));
+  $("needSummary").textContent=`${rows.length}품목 · 부족 수량 합계 ${fmt(rows.reduce((a,r)=>a+Math.max(r.short,0),0))}개`;
+  $("needBody").innerHTML = rows.length ? rows.map(r=>`<tr class="${r.left<1?"risk":""}">
+      <td><input type="checkbox" data-code="${esc(r.c)}" ${checked.has(r.c)?"checked":""}></td>
+      <td class="code">${esc(r.c)}</td>
+      <td>${esc(r.n)}${r.req?'<span class="warn-tag">요청중</span>':''}${r.u?'<span class="warn-tag">품목등록 없음</span>':''}</td>
+      <td>${esc(r.t)}</td>
+      <td class="r">${fmt(r.s)}${r.s<0?'<span class="warn-tag">확인필요</span>':''}</td>
+      <td class="r">${r.m.toFixed(1)}</td>
+      <td class="r m-${colorOf(r.left)}">${r.left.toFixed(1)}개월</td>
+      <td class="r"><b>${fmt(Math.max(r.short,0))}</b></td>
+      <td>${r.lp||"-"}</td></tr>`).join("")
+    : `<tr><td colspan="9" class="empty">조건에 맞는 품목이 없어요.</td></tr>`;
+  $("selCount").textContent=`${checked.size}품목 선택됨`;
+}
+["setRisk","setNeed","setType","needSearch"].forEach(id=>$(id).addEventListener("input",renderNeed));
+$("needBody").onchange=e=>{ const c=e.target.dataset.code; if(!c) return; e.target.checked?checked.add(c):checked.delete(c); $("selCount").textContent=`${checked.size}품목 선택됨`; };
+$("chkAll").onchange=e=>{ document.querySelectorAll("#needBody input[type=checkbox]").forEach(cb=>{cb.checked=e.target.checked; e.target.checked?checked.add(cb.dataset.code):checked.delete(cb.dataset.code);}); $("selCount").textContent=`${checked.size}품목 선택됨`; };
+$("btnToReq").onclick=()=>{
+  if(!checked.size){ alert("담을 품목을 먼저 선택해 주세요."); return; }
+  const who=prompt("요청자 이름을 입력해 주세요"); if(!who) return;
+  const due=new Date(); due.setDate(due.getDate()+30);
+  let n=0;
+  for(const c of checked){ const r=needRows.find(x=>x.c===c); if(!r) continue;
+    requests.push({id:Date.now()+n, created:today(), status:0, team:"자재", code:c, name:r.n, qty:Math.max(r.short,1),
+      due:due.toISOString().slice(0,10), who, memo:"발주 필요에서 담음"}); n++; }
+  checked.clear(); saveReq(); renderReq(); renderNeed();
+  alert(`${n}품목을 구매요청에 담았어요. 요청팀(자재)·수량·입고요청일은 필요하면 수정해 주세요.`);
+};
+$("btnCsv").onclick=()=>{
+  const head=["품목코드","품명","품목구분","재고","월평균소요","소진예상(개월)","부족수량","최근구매일"];
+  const lines=[head.join(",")].concat(needRows.map(r=>[r.c,`"${r.n.replace(/"/g,'""')}"`,r.t,r.s,r.m.toFixed(1),r.left.toFixed(1),Math.max(r.short,0),r.lp].join(",")));
+  const blob=new Blob(["﻿"+lines.join("\n")],{type:"text/csv"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=`발주필요_${today()}.csv`; a.click();
+};
+
+// =====================================================================
+// 8. 판매 조회
+// =====================================================================
+function renderSales(){
+  const box=$("salesResult");
+  if(!erp){ box.innerHTML=`<p class="empty">ERP 데이터를 먼저 불러와 주세요.</p>`; return; }
+  const f=findItem($("salesCode").value); if(!f){ box.innerHTML=`<p class="empty">품목을 찾지 못했어요.</p>`; return; }
+  const [c,it]=f; const m=monthlyUse(it), left=monthsLeft(it);
+  const labels=[...Array(12)].map((_,i)=>{ const k=erp.meta.endYM-11+i; return `${String(k%12+1)}월`; });
+  const bars=(arr,color)=>{ const mx=Math.max(...arr,1); return `<div class="bars">${arr.map(v=>`<div class="bar" style="height:${Math.max(v,0)/mx*100}%;background:${color}"><span>${v?fmt(v):""}</span></div>`).join("")}</div><div class="bar-labels">${labels.map(l=>`<div>${l}</div>`).join("")}</div>`; };
+  box.innerHTML=`<h2 style="font-size:16px;margin:8px 0 0">${esc(it.n||"(품명 없음)")} <span class="muted" style="font-family:Consolas">${esc(c)}</span></h2>
+    <div class="kv">
+      <div class="card"><div class="label">재고 (${erp.meta.stockDate})</div><div class="num">${fmt(it.s)}</div></div>
+      <div class="card"><div class="label">월평균 소요</div><div class="num">${m.toFixed(1)}</div></div>
+      <div class="card"><div class="label">소진 예상</div><div class="num ${m>0?"m-"+colorOf(left):""}">${m>0?left.toFixed(1)+"개월":"-"}</div></div>
+      <div class="card"><div class="label">품목구분 · 최근 구매</div><div class="num" style="font-size:18px">${esc(it.t||"판매품")} · ${it.lp||"-"}</div></div>
+    </div>
+    <h3 style="font-size:14px;margin:22px 0 0">월별 판매수량 (최근 12개월, 합계 ${fmt(it.ms.reduce((a,b)=>a+b,0))})</h3>${bars(it.ms,"var(--accent)")}
+    <h3 style="font-size:14px;margin:22px 0 0">월별 구매수량 (최근 12개월, 합계 ${fmt(it.mp.reduce((a,b)=>a+b,0))})</h3>${bars(it.mp,"#7b8794")}`;
+}
+$("btnSalesGo").onclick=renderSales;
+$("salesCode").addEventListener("keydown",e=>{ if(e.key==="Enter") renderSales(); });
+
+// =====================================================================
+// 9. 시작
+// =====================================================================
+function renderAll(){ renderStatus(); renderReq(); renderNeed(); }
+loadAll(); resetForm(); renderAll();
+</script>
+</body>
+</html>
