@@ -38,7 +38,7 @@
   .status-bar.warn { background:#fff4e6; color:#a0612b; }
   .status-bar b { color:var(--text); }
 
-  main { padding:18px 28px; max-width:1500px; margin:0 auto; }
+  main { padding:18px 28px; max-width:1800px; margin:0 auto; }
   .tabs { display:flex; gap:8px; margin-bottom:16px; }
   .tab { padding:9px 16px; border:1px solid var(--line); background:#fff; border-radius:8px; cursor:pointer; font-size:14px; }
   .tab.on { background:var(--navy); color:#fff; border-color:var(--navy); }
@@ -96,7 +96,7 @@
   .status.s1 { color:#3b5bdb; border-color:#bac8ff; background:#edf2ff; }
   .status.s2 { color:#2b8a3e; border-color:#b2f2bb; background:#ebfbee; }
   .m-red { color:var(--red); font-weight:600; } .m-brown { color:var(--brown); font-weight:600; } .m-green { color:var(--green); font-weight:600; }
-  .warn-tag { font-size:11px; color:#a0612b; background:#fff4e6; border-radius:4px; padding:1px 5px; margin-left:4px; }
+  .warn-tag { white-space:nowrap; font-size:11px; color:#a0612b; background:#fff4e6; border-radius:4px; padding:1px 5px; margin-left:4px; }
   tr.risk td { background:#fff7f7; }
   .icon { border:1px solid var(--line); background:#fff; border-radius:4px; width:28px; height:28px; cursor:pointer; }
   .empty { text-align:center; color:var(--muted); padding:40px 0; }
@@ -129,6 +129,18 @@
   .shops a:hover { background:#eef1f4; }
   .recent3 { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin-top:14px; }
   .recent3 .panel h4 { margin:0; font-size:12px; color:var(--muted); font-weight:500; }
+  .filters { display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap; margin:10px 0 14px; }
+  .filters select, .filters input { min-width:110px; }
+  .filters input[type=number] { width:110px; }
+  .kpis { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:14px; }
+  .kpi { cursor:pointer; } .kpi:hover { border-color:var(--navy); } .kpi.on { border-color:var(--navy); box-shadow:inset 0 0 0 1px var(--navy); }
+  .kpi .num small { font-size:13px; font-weight:400; color:var(--muted); }
+  table.need th { background:#eef3f6; } table.need td { font-size:13px; }
+  table.need tr.risk td { background:#fbf1f1; } table.need tr.rop td { background:#fdf8ef; }
+  .who { font-size:12px; margin-top:3px; } .who .sup { color:var(--muted); } .who .cus { color:#1c7ed6; margin-left:8px; }
+  td.ptype { white-space:nowrap; } .ptype b { font-weight:600; } .ptype .sub2 b { color:#1c7ed6; font-weight:500; }
+  tr.grp td { background:#e9eef2 !important; font-weight:600; }
+  .basis { background:#f8fafc; border:1px solid var(--line); border-radius:8px; padding:12px 16px; font-size:12px; line-height:1.8; color:#3e4c59; margin:8px 0; }
 </style>
 </head>
 <body>
@@ -205,18 +217,29 @@
   <!-- ===================== 2. 발주 필요 ===================== -->
   <section class="page" id="pNeed">
     <section class="panel">
-      <div class="board-head"><h2>발주가 필요한 품목</h2><span class="muted" id="needSummary"></span></div>
-      <div class="toolbar">
-        <label>위험 기준 <input type="number" id="setRisk" min="0.5" step="0.5" value="2"> 개월 미만</label>
-        <label>필요 재고 <input type="number" id="setNeed" min="1" step="1" value="3"> 개월치</label>
-        <label>품목구분 <select id="setType"></select></label>
-        <span class="grow"></span>
-        <input id="needSearch" placeholder="🔍 품목코드·품명 검색" style="width:220px">
-        <button class="btn" id="btnCsv">⬇ CSV 내보내기</button>
+      <div class="board-head" style="justify-content:flex-start;gap:10px"><h2>발주가 필요한 품목</h2>
+        <button class="btn" id="btnBasis" style="padding:4px 10px;font-size:12px">ⓘ 계산 기준 보기</button></div>
+      <div class="basis" id="basisBox" hidden></div>
+      <div class="filters">
+        <div><div class="muted">묶어 보기</div><select id="nGroup"><option value="none">품목 전체</option><option value="sup">구매처별</option><option value="type">품목구분별</option></select></div>
+        <div><div class="muted">보기</div><select id="nView"><option value="act">위험 + 발주 시점</option><option value="risk">위험만</option><option value="rop">발주 시점만</option><option value="over">과재고 · 재고 확인필요</option><option value="all">사용 이력 있는 전체</option></select></div>
+        <div><div class="muted">품목구분</div><select id="nType"></select></div>
+        <div><div class="muted">리드타임 해외(개월)</div><input type="number" id="ltOver" value="2" min="0" step="0.5"></div>
+        <div><div class="muted">리드타임 국내(개월)</div><input type="number" id="ltDom" value="1" min="0" step="0.5"></div>
+        <div><div class="muted">1회 발주(개월)</div><input type="number" id="orderM" value="3" min="0.5" step="0.5"></div>
+        <div style="flex:1"><div class="muted">검색</div><input id="needSearch" placeholder="품목코드·품명·구매처·판매처" style="width:100%"></div>
+        <div><div class="muted">&nbsp;</div><button class="btn" id="btnCsv">⬇ CSV 내보내기</button></div>
+      </div>
+      <div class="kpis">
+        <div class="card kpi" data-view="risk"><div class="muted">위험 — 지금 발주해도 입고 전 품절</div><div class="num m-red" id="kRisk">0<small> 품목</small></div></div>
+        <div class="card kpi" data-view="rop"><div class="muted">발주 시점 — 재주문점 아래</div><div class="num m-brown" id="kRop">0</div></div>
+        <div class="card kpi" data-view="act"><div class="muted">발주 제안 수량 합계</div><div class="num" id="kSum">0</div></div>
+        <div class="card kpi" data-view="over"><div class="muted">과재고 · 재고 확인필요</div><div class="num" style="color:#5f3dc4" id="kOver">0</div></div>
       </div>
       <div class="table-wrap">
-        <table>
-          <thead><tr><th><input type="checkbox" id="chkAll"></th><th>품목코드</th><th>품명</th><th>품목구분</th><th class="r">재고</th><th class="r">월평균 소요</th><th class="r">소진 예상</th><th class="r">부족 수량</th><th>최근 구매</th></tr></thead>
+        <table class="need">
+          <thead><tr><th><input type="checkbox" id="chkAll"></th><th>품목코드</th><th>품명</th><th>품목구분</th><th>판매 유형</th>
+            <th class="r">재고</th><th class="r">월 예측</th><th class="r">월 변동</th><th class="r">안전재고</th><th class="r">재주문점</th><th class="r">소진 예상</th><th class="r">발주 제안</th></tr></thead>
           <tbody id="needBody"></tbody>
         </table>
       </div>
@@ -224,7 +247,6 @@
         <span class="muted" id="selCount">0품목 선택됨</span><span class="grow"></span>
         <button class="btn primary" id="btnToReq">+ 선택한 품목 구매요청에 담기</button>
       </div>
-      <p class="hint">월평균 소요 = 최근 12개월 판매수량과 구매수량 중 큰 값 ÷ 12 (BOM 파일이 없어 원재료는 구매량으로 추정). 부족 수량 = 필요 재고 개월 × 월평균 − 재고. 소모품·기타·무형상품·잉곳/칩/황동봉은 제외.</p>
     </section>
   </section>
 
@@ -354,14 +376,17 @@ function buildSummary({stock,sales,purchase,master}){
       const it=items[c]; if(!it) continue;   // 품목 기준은 재고현황: 재고현황에 없는 코드는 건너뜀
       // 품명·품목구분은 가장 최근 거래 기준
       if(r["품목명"] && d.getTime()>=it.nd){ it.n=String(r["품목명"]).trim(); it.nd=d.getTime(); }
-      if(isPur){ if(r["품목구분"]) it.t=r["품목구분"]; const iso=d.toISOString().slice(0,10); if(iso>it.lp) it.lp=iso; }
+      if(isPur){ if(r["품목구분"]) it.t=r["품목구분"]; const iso=d.toISOString().slice(0,10); if(iso>it.lp) it.lp=iso;
+        const sup=String(r["거래처명"]??"").trim(); if(sup){ (it.sp ||= {}); it.sp[sup]=(it.sp[sup]||0)+(Number(r["수량"])||0); } }
       const idx = 11-(endM-ym(d)); if(idx<0||idx>11) continue;
       const q=Number(r["수량"]); it[field][idx] += isFinite(q)?q:0;
     }
   };
   // 구매는 품목구분 확보를 위해 날짜순으로 처리
   add(sales,"ms",false); add(purchase,"mp",true);
-  for(const it of Object.values(items)) delete it.nd;
+  for(const it of Object.values(items)){ delete it.nd;
+    // 구매처: 구매수량 많은 순 상위 2곳
+    if(it.sp){ it.sup=Object.entries(it.sp).sort((a,b)=>b[1]-a[1]).slice(0,2).map(x=>x[0]); delete it.sp; } }
 
   // (3) 품목등록리스트가 있으면 품명·품목구분은 그 파일을 우선 사용 ("[원재료]" → "원재료")
   let unregistered=0;
@@ -541,57 +566,138 @@ $("reqBody").onclick=e=>{
 $("reqSearch").oninput=renderReq;
 
 // =====================================================================
-// 7. 발주 필요
+// 7. 발주 필요 (재주문점 방식)
 // =====================================================================
-let needRows=[], checked=new Set();
-function calcNeed(){
+// 해외 구매처 판단: 이름에 한글이 없거나 "(수입)"이 들어간 거래처
+const isOverseas = name => !!name && (!/[가-힣]/.test(name) || /수입/.test(name));
+const Z = {"높음":1.65, "보통":1.28, "최소":0.84};   // 안전재고 수준별 계수 (품절 안 날 확률 약 95% / 90% / 80%)
+
+// 품목 하나의 예측값 계산
+function forecastOf(it){
+  const sum=a=>a.reduce((x,y)=>x+y,0);
+  const series=(sum(it.ms)>=sum(it.mp) ? it.ms : it.mp).map(v=>Math.max(v,0));  // 판매와 구매 중 큰 쪽을 수요로 봄
+  const f=sum(series)/12;
+  const sd=Math.sqrt(series.reduce((x,v)=>x+(v-f)**2,0)/12);
+  const active=series.filter(v=>v>0).length;
+  return {f, sd, active, src: sum(it.ms)>=sum(it.mp) ? "판매" : "구매"};
+}
+function topCustomers(code){
+  if(!sx||!sx.by[code]) return [];
+  const lo=(erp.meta.endYM-11), m={};
+  for(const [ymd,ci,q] of sx.by[code]){ const k=Math.floor(ymd/10000)*12+(Math.floor(ymd/100)%100-1); if(k<lo) continue;
+    const n=sx.cust[ci]; if(GROUP_CUST.test(n)) continue; m[n]=(m[n]||0)+q; }
+  return Object.entries(m).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]).slice(0,2).map(x=>x[0]);
+}
+
+let needRows=[], checked=new Set(), allRows=[];
+function calcAll(){
   if(!erp) return [];
-  const risk=Number($("setRisk").value)||2, needM=Number($("setNeed").value)||3;
+  const ltO=Number($("ltOver").value)||0, ltD=Number($("ltDom").value)||0, om=Number($("orderM").value)||3;
   const pending=new Set(requests.filter(r=>r.status<2).map(r=>r.code));
-  return Object.entries(erp.items).filter(([c,it])=>!excluded(c,it)).map(([c,it])=>{
-    const m=monthlyUse(it), left=monthsLeft(it);
-    return {c,u:it.u,n:it.n||"(품명 없음)",t:it.t||"판매품",s:it.s,m,left,short:Math.ceil(needM*m-Math.max(it.s,0)),lp:it.lp,req:pending.has(c)};
-  }).filter(r=>r.m>0 && r.left<risk).sort((a,b)=>a.left-b.left||b.m-a.m);
+  const rows=Object.entries(erp.items).filter(([c,it])=>!excluded(c,it)).map(([c,it])=>{
+    const {f,sd,active,src}=forecastOf(it);
+    const sup=it.sup||[], ovs=isOverseas(sup[0]), L=ovs?ltO:ltD;
+    return {c,u:it.u,n:it.n||"(품명 없음)",t:it.t||"판매품",s:it.s,f,sd,active,src,sup,ovs,L,lp:it.lp,req:pending.has(c)};
+  });
+  // 판매량 구간: 월 예측 상위 20% = 많이, 하위 40% = 적게
+  const fs=rows.filter(r=>r.f>0).map(r=>r.f).sort((a,b)=>a-b);
+  const q=p=>fs[Math.floor((fs.length-1)*p)]||0, hi=q(0.8), lo=q(0.4);
+  for(const r of rows){
+    const cv=r.f>0?r.sd/r.f:0;
+    r.vol = r.f>=hi?"많이":r.f<=lo?"적게":"보통";
+    r.pat = r.active>=9&&cv<0.7?"꾸준":r.active>=5?"변동 있음":"가끔·불규칙";
+    r.lvl = (r.pat==="꾸준"&&r.vol==="많이")?"높음":(r.pat==="꾸준"||r.vol==="많이")?"보통":"최소";
+    const pos=Math.max(r.s,0);
+    r.ss = Z[r.lvl]*r.sd*Math.sqrt(r.L);                 // 안전재고
+    r.rop = r.f*r.L + r.ss;                               // 재주문점 = 리드타임 동안 쓰는 양 + 안전재고
+    r.left = r.f>0 ? pos/r.f : Infinity;                  // 소진 예상(개월)
+    r.risk = r.f>0 && pos < r.f*r.L;                      // 지금 발주해도 입고 전에 바닥남
+    r.atRop = r.f>0 && !r.risk && r.s < r.rop;            // 재주문점 아래
+    r.short = (r.risk||r.atRop) ? Math.ceil(Math.max(0, r.rop + r.f*om - pos)) : 0;   // 발주 제안
+    r.over = (r.f>0 && r.s>r.f*12) || (r.f===0 && r.s>0);  // 1년치 넘게 있거나 안 쓰는데 재고 있음
+    r.neg = r.s<0;
+  }
+  return rows;
 }
 function renderNeed(){
-  if(!erp){ $("needBody").innerHTML=`<tr><td colspan="9" class="empty">ERP 데이터를 먼저 불러와 주세요.</td></tr>`; return; }
-  needRows=calcNeed();
-  const types=[...new Set(needRows.map(r=>r.t))].sort(); const cur=$("setType").value||"전체";
-  $("setType").innerHTML=["전체",...types].map(t=>`<option ${t===cur?"selected":""}>${esc(t)}</option>`).join("");
-  $("needBadge").hidden=!needRows.length; $("needBadge").textContent=needRows.length;
-  const q=$("needSearch").value.trim().toLowerCase(), ty=$("setType").value;
-  const rows=needRows.filter(r=>ty==="전체"||r.t===ty).filter(r=>!q||r.c.toLowerCase().includes(q)||r.n.toLowerCase().includes(q));
-  $("needSummary").textContent=`${rows.length}품목 · 부족 수량 합계 ${fmt(rows.reduce((a,r)=>a+Math.max(r.short,0),0))}개`;
-  $("needBody").innerHTML = rows.length ? rows.map(r=>`<tr class="${r.left<1?"risk":""}">
+  if(!erp){ $("needBody").innerHTML=`<tr><td colspan="12" class="empty">ERP 데이터를 먼저 불러와 주세요.</td></tr>`; return; }
+  allRows=calcAll();
+  const act=allRows.filter(r=>r.risk||r.atRop);
+  $("kRisk").innerHTML=`${allRows.filter(r=>r.risk).length.toLocaleString()}<small> 품목</small>`;
+  $("kRop").innerHTML=`${allRows.filter(r=>r.atRop).length.toLocaleString()}<small> 품목</small>`;
+  $("kSum").innerHTML=`${fmt(act.reduce((x,r)=>x+r.short,0))}<small> 개</small>`;
+  $("kOver").innerHTML=`${allRows.filter(r=>r.over).length.toLocaleString()}<small> 품목</small> · ${allRows.filter(r=>r.neg).length}`;
+  $("needBadge").hidden=!act.length; $("needBadge").textContent=act.length;
+
+  const view=$("nView").value;
+  document.querySelectorAll(".kpi").forEach(k=>k.classList.toggle("on",k.dataset.view===view));
+  let rows = view==="risk"?allRows.filter(r=>r.risk) : view==="rop"?allRows.filter(r=>r.atRop) : view==="act"?act
+           : view==="over"?allRows.filter(r=>r.over||r.neg) : allRows.filter(r=>r.f>0);
+  const types=[...new Set(rows.map(r=>r.t))].sort(), cur=$("nType").value||"전체";
+  $("nType").innerHTML=["전체",...types].map(t=>`<option ${t===cur?"selected":""}>${esc(t)}</option>`).join("");
+  const ty=$("nType").value, q=$("needSearch").value.trim().toLowerCase();
+  rows=rows.filter(r=>ty==="전체"||r.t===ty);
+  rows.forEach(r=>r.cus=topCustomers(r.c));
+  if(q) rows=rows.filter(r=>[r.c,r.n,...r.sup,...r.cus].some(v=>String(v).toLowerCase().includes(q)));
+  rows.sort(view==="over" ? (a,b)=>b.s/(b.f||1e-9)-a.s/(a.f||1e-9) : (a,b)=>(b.risk-a.risk)||a.left-b.left||b.short-a.short);
+  needRows=rows;
+
+  const g=$("nGroup").value, keyOf=r=>g==="sup"?(r.sup[0]||"(구매 이력 없음)"):g==="type"?r.t:"";
+  if(g!=="none") rows=[...rows].sort((a,b)=>keyOf(a).localeCompare(keyOf(b),"ko")||0);
+  const num=(v,d=0)=>v===0?"0":v.toLocaleString(undefined,{maximumFractionDigits:d,minimumFractionDigits:d});
+  let html="", lastKey=null;
+  for(const r of rows.slice(0,1500)){
+    if(g!=="none" && keyOf(r)!==lastKey){ lastKey=keyOf(r); const grp=rows.filter(x=>keyOf(x)===lastKey);
+      html+=`<tr class="grp"><td></td><td colspan="11">${esc(lastKey)} · ${grp.length}품목 · 발주 제안 ${fmt(grp.reduce((x,y)=>x+y.short,0))}개</td></tr>`; }
+    const leftTxt = r.f>0 ? `${r.left.toFixed(1)}개월` : "-";
+    html+=`<tr class="${r.risk?"risk":r.atRop?"rop":""}">
       <td><input type="checkbox" data-code="${esc(r.c)}" ${checked.has(r.c)?"checked":""}></td>
       <td class="code">${esc(r.c)}</td>
-      <td>${esc(r.n)}${r.req?'<span class="warn-tag">요청중</span>':''}${r.u?'<span class="warn-tag">품목등록 없음</span>':''}</td>
-      <td>${esc(r.t)}</td>
-      <td class="r">${fmt(r.s)}${r.s<0?'<span class="warn-tag">확인필요</span>':''}</td>
-      <td class="r">${r.m.toFixed(1)}</td>
-      <td class="r m-${colorOf(r.left)}">${r.left.toFixed(1)}개월</td>
-      <td class="r"><b>${fmt(Math.max(r.short,0))}</b></td>
-      <td>${r.lp||"-"}</td></tr>`).join("")
-    : `<tr><td colspan="9" class="empty">조건에 맞는 품목이 없어요.</td></tr>`;
+      <td>${esc(r.n)}${r.req?'<span class="warn-tag">요청중</span>':''}${r.u?'<span class="warn-tag">품목등록 없음</span>':''}
+        <div class="who">${r.sup.length?`<span class="sup">구매 ${r.sup.map(esc).join(" · ")}</span>`:""}${r.cus.length?`<span class="cus">판매 ${r.cus.map(esc).join(" · ")}</span>`:""}</div></td>
+      <td class="muted">[${esc(r.t)}]</td>
+      <td class="ptype"><b>${r.vol} 팔림 · ${r.pat}</b><div class="sub2">안전재고 <b>${r.lvl}</b> · ${r.ovs?"해외":"국내"} ${r.L}개월</div></td>
+      <td class="r">${fmt(r.s)}${r.neg?'<div><span class="warn-tag">확인필요</span></div>':''}</td>
+      <td class="r">${num(r.f,1)}</td><td class="r muted">${num(r.sd,1)}</td>
+      <td class="r">${fmt(r.ss)}</td><td class="r">${fmt(r.rop)}</td>
+      <td class="r ${r.f>0?"m-"+(r.risk?"red":r.atRop?"brown":"green"):""}">${leftTxt}${r.risk?'<div class="sub2 m-red">위험</div>':r.atRop?'<div class="sub2 m-brown">발주 시점</div>':''}</td>
+      <td class="r"><b class="${r.risk?"m-red":""}">${r.short?fmt(r.short):"-"}</b></td></tr>`;
+  }
+  if(rows.length>1500) html+=`<tr><td colspan="12" class="empty">상위 1,500개만 표시했어요. 검색이나 필터로 좁혀 보세요.</td></tr>`;
+  $("needBody").innerHTML = html || `<tr><td colspan="12" class="empty">조건에 맞는 품목이 없어요.</td></tr>`;
   $("selCount").textContent=`${checked.size}품목 선택됨`;
 }
-["setRisk","setNeed","setType","needSearch"].forEach(id=>$(id).addEventListener("input",renderNeed));
+["nGroup","nView","nType","ltOver","ltDom","orderM","needSearch"].forEach(id=>$(id).addEventListener("input",renderNeed));
+document.querySelectorAll(".kpi").forEach(k=>k.onclick=()=>{ $("nView").value=k.dataset.view; renderNeed(); });
+$("btnBasis").onclick=()=>{ const b=$("basisBox"); b.hidden=!b.hidden; b.innerHTML=`
+  <b>월 예측</b> = 최근 12개월 월평균 수요. 판매합계와 구매합계 중 큰 쪽을 수요로 봐요 (BOM이 없어 원재료는 구매량으로 추정).<br>
+  <b>월 변동</b> = 월별 수요의 표준편차. 클수록 들쭉날쭉한 품목이에요.<br>
+  <b>판매 유형</b> = 판매량 구간(월 예측 상위 20% 많이 · 하위 40% 적게) + 패턴(12개월 중 9개월 이상 팔리고 변동이 작으면 꾸준, 5개월 이상이면 변동 있음, 그 외 가끔·불규칙).<br>
+  <b>안전재고</b> = 계수 × 월 변동 × √리드타임. 계수는 꾸준하고 많이 팔림 → 높음 1.65, 둘 중 하나 → 보통 1.28, 나머지 → 최소 0.84.<br>
+  <b>재주문점</b> = 월 예측 × 리드타임 + 안전재고. 재고가 이 아래로 내려가면 <b>발주 시점</b>이에요.<br>
+  <b>위험</b> = 재고가 리드타임 동안 쓸 양보다 적음 → 지금 발주해도 입고 전에 바닥나요.<br>
+  <b>발주 제안</b> = 재주문점 + 월 예측 × 1회 발주 개월 − 재고.<br>
+  <b>리드타임</b> = 주 구매처가 해외(이름에 한글이 없거나 "수입" 포함)면 해외 값, 아니면 국내 값.<br>
+  <b>과재고</b> = 재고가 월 예측의 12개월치를 넘거나, 1년간 수요가 없는데 재고가 있는 품목. 뒤의 숫자는 재고가 마이너스인 품목 수예요.<br>
+  확정 주문(받은 주문 잔량)은 받은 파일에 없어서 계산에 넣지 않았어요.`; };
 $("needBody").onchange=e=>{ const c=e.target.dataset.code; if(!c) return; e.target.checked?checked.add(c):checked.delete(c); $("selCount").textContent=`${checked.size}품목 선택됨`; };
 $("chkAll").onchange=e=>{ document.querySelectorAll("#needBody input[type=checkbox]").forEach(cb=>{cb.checked=e.target.checked; e.target.checked?checked.add(cb.dataset.code):checked.delete(cb.dataset.code);}); $("selCount").textContent=`${checked.size}품목 선택됨`; };
 $("btnToReq").onclick=()=>{
   if(!checked.size){ alert("담을 품목을 먼저 선택해 주세요."); return; }
   const who=prompt("요청자 이름을 입력해 주세요"); if(!who) return;
-  const due=new Date(); due.setDate(due.getDate()+30);
   let n=0;
-  for(const c of checked){ const r=needRows.find(x=>x.c===c); if(!r) continue;
+  for(const c of checked){ const r=allRows.find(x=>x.c===c); if(!r) continue;
+    const due=new Date(); due.setDate(due.getDate()+Math.round((r.L||1)*30));
     requests.push({id:Date.now()+n, created:today(), status:0, team:"자재", code:c, name:r.n, qty:Math.max(r.short,1),
-      due:due.toISOString().slice(0,10), who, memo:"발주 필요에서 담음"}); n++; }
+      due:isoOf(due), who, memo:`발주 필요에서 담음 (${r.sup[0]||"구매처 미정"})`}); n++; }
   checked.clear(); saveReq(); renderReq(); renderNeed();
-  alert(`${n}품목을 구매요청에 담았어요. 요청팀(자재)·수량·입고요청일은 필요하면 수정해 주세요.`);
+  alert(`${n}품목을 구매요청에 담았어요. 입고요청일은 리드타임 기준으로 넣었어요. 필요하면 수정해 주세요.`);
 };
 $("btnCsv").onclick=()=>{
-  const head=["품목코드","품명","품목구분","재고","월평균소요","소진예상(개월)","부족수량","최근구매일"];
-  const lines=[head.join(",")].concat(needRows.map(r=>[r.c,`"${r.n.replace(/"/g,'""')}"`,r.t,r.s,r.m.toFixed(1),r.left.toFixed(1),Math.max(r.short,0),r.lp].join(",")));
+  const head=["품목코드","품명","품목구분","구매처","판매처","판매유형","안전재고수준","리드타임(개월)","재고","월예측","월변동","안전재고","재주문점","소진예상(개월)","상태","발주제안"];
+  const qv=v=>`"${String(v).replace(/"/g,'""')}"`;
+  const lines=[head.join(",")].concat(needRows.map(r=>[r.c,qv(r.n),r.t,qv(r.sup.join(" / ")),qv((r.cus||[]).join(" / ")),`${r.vol} 팔림·${r.pat}`,r.lvl,r.L,r.s,r.f.toFixed(1),r.sd.toFixed(1),Math.round(r.ss),Math.round(r.rop),
+    r.f>0?r.left.toFixed(1):"",r.risk?"위험":r.atRop?"발주 시점":r.over?"과재고":"",r.short].join(",")));
   const blob=new Blob(["﻿"+lines.join("\n")],{type:"text/csv"});
   const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=`발주필요_${today()}.csv`; a.click();
 };
