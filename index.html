@@ -141,6 +141,8 @@
   td.ptype { white-space:nowrap; } .ptype b { font-weight:600; } .ptype .sub2 b { color:#1c7ed6; font-weight:500; }
   tr.grp td { background:#e9eef2 !important; font-weight:600; }
   .basis { background:#f8fafc; border:1px solid var(--line); border-radius:8px; padding:12px 16px; font-size:12px; line-height:1.8; color:#3e4c59; margin:8px 0; }
+  details.tpl-set { margin:-4px 0 10px; font-size:12px; } details.tpl-set summary { cursor:pointer; color:var(--muted); }
+  details.tpl-set input { width:140px; }
 </style>
 </head>
 <body>
@@ -191,6 +193,10 @@
         <label>품명 <span class="req">*</span></label>
         <input id="fName" placeholder="품목코드를 넣으면 자동으로 채워져요">
         <div class="row">
+          <div><label>구매업체 <span class="req">*</span></label><input id="fSup" list="supList" placeholder="품목코드를 넣으면 자동" autocomplete="off"><datalist id="supList"></datalist></div>
+          <div><label>단가 (최근 구매가)</label><input id="fPrice" type="number" min="0" step="any" placeholder="0"></div>
+        </div>
+        <div class="row">
           <div><label>입고요청일 <span class="req">*</span></label><input id="fDue" type="date"></div>
           <div><label>요청자 <span class="req">*</span></label><input id="fWho" placeholder="이름"></div>
         </div>
@@ -205,8 +211,19 @@
         <div class="toolbar">
           <div id="filterChips" style="display:flex;gap:8px;flex-wrap:wrap"></div>
           <span class="grow"></span>
-          <input id="reqSearch" placeholder="🔍 품목코드·품명·요청자 검색" style="width:230px">
+          <input id="reqSearch" placeholder="🔍 품목코드·품명·요청자·업체 검색" style="width:230px">
+          <button class="btn primary" id="btnTpl">📄 업체별 구매입력 파일</button>
         </div>
+        <details class="tpl-set"><summary>구매입력 양식 기본값 (담당자 · 입고창고 · 거래유형 · 해외 통화)</summary>
+          <div class="filters">
+            <div><div class="muted">담당자</div><input id="tDam" placeholder="예: 정명재"></div>
+            <div><div class="muted">입고창고</div><input id="tWh" placeholder="창고코드"></div>
+            <div><div class="muted">거래유형</div><input id="tType" placeholder="예: 부가세율 적용"></div>
+            <div><div class="muted">해외 통화</div><input id="tCur" value="USD"></div>
+            <div><div class="muted">대상</div><select id="tScope"><option value="0">접수 상태 요청만</option><option value="all">진행중 포함 전체(입고완료 제외)</option></select></div>
+          </div>
+          <div class="muted">ERP 구매입력 양식(일자 · 순번 · 거래처코드 · 거래처명 · 담당자 · 입고창고 · 거래유형 · 통화 · 환율 · 프로젝트 · 품목코드 · 품목명 · 규격 · 수량 · 단가 · 외화금액 · 공급가액 · 부가세 · 적요) 그대로, 업체마다 파일 하나씩 만들어요. 같은 업체는 순번 1로 묶여 전표 1장이 돼요.</div>
+        </details>
         <table>
           <thead><tr><th>접수일 ▼</th><th>요청팀</th><th>품목코드</th><th>품명</th><th class="r">수량</th><th>입고요청일</th><th>기타사항</th><th></th></tr></thead>
           <tbody id="reqBody"></tbody>
@@ -297,8 +314,8 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const fmt = n => Math.round(n).toLocaleString();
 const shortDate = iso => { const [,m,d]=iso.split("-"); return `${+m}/${+d}`; };
 
-// 품목코드 정리: 공백 제거, 대문자, 끝의 ".0" 제거 (717062.0 → 717062)
-function normCode(c){ if(c===null||c===undefined) return ""; return String(c).trim().toUpperCase().replace(/\.0$/,""); }
+// 품목코드 정리: 공백 제거, 대문자. 주의: "717062.0"과 "717062"는 ERP에서 서로 다른 품목이라 ".0"을 지우지 않음
+function normCode(c){ if(c===null||c===undefined) return ""; return String(c).trim().toUpperCase(); }
 
 // =====================================================================
 // 1. 계산 규칙 (여기만 바꾸면 계산 방식이 바뀝니다)
@@ -374,12 +391,19 @@ function buildSummary({stock,sales,purchase,master}){
   const endM = ym(endDate);
   const add = (rows,field,isPur) => {
     for(const r of rows){
-      const d=toDate(r["일자"]); const c=normCode(r["품목코드"]); if(!d||!c) continue;
+      const d=toDate(r["일자"]); let c=normCode(r["품목코드"]); if(!d||!c) continue;
+      // 엑셀에서 "717040.0"이 숫자 717040으로 바뀐 경우: 재고현황에 "717040.0"만 있으면 그쪽으로 맞춤
+      if(!items[c] && items[c+".0"]) c=c+".0";
       const it=items[c]; if(!it) continue;   // 품목 기준은 재고현황: 재고현황에 없는 코드는 건너뜀
       // 품명·품목구분은 가장 최근 거래 기준
       if(r["품목명"] && d.getTime()>=it.nd){ it.n=String(r["품목명"]).trim(); it.nd=d.getTime(); }
       if(isPur){ if(r["품목구분"]) it.t=r["품목구분"]; const iso=d.toISOString().slice(0,10); if(iso>it.lp) it.lp=iso;
-        const sup=String(r["거래처명"]??"").trim(); if(sup){ (it.sp ||= {}); it.sp[sup]=(it.sp[sup]||0)+(Number(r["수량"])||0); } }
+        const sup=String(r["거래처명"]??"").trim();
+        if(sup){ (it.sp ||= {}); const x = it.sp[sup] ||= {q:0,d:"",p:0,r:0};
+          const q=Number(r["수량"])||0, pr=Number(r["단가"])||0, amt=Number(r["공급가액"])||0;
+          x.q+=q;
+          if(iso>=x.d && pr>0){ x.d=iso; x.p=pr; x.r = q>0 ? Math.round(amt/(q*pr)*100)/100 : 0; }   // r: 공급가액 ÷ (수량×단가) = 환율 (국내는 1)
+        } }
       const idx = 11-(endM-ym(d)); if(idx<0||idx>11) continue;
       const q=Number(r["수량"]); it[field][idx] += isFinite(q)?q:0;
     }
@@ -388,7 +412,9 @@ function buildSummary({stock,sales,purchase,master}){
   add(sales,"ms",false); add(purchase,"mp",true);
   for(const it of Object.values(items)){ delete it.nd;
     // 구매처: 구매수량 많은 순 상위 2곳
-    if(it.sp){ it.sup=Object.entries(it.sp).sort((a,b)=>b[1]-a[1]).slice(0,2).map(x=>x[0]); delete it.sp; } }
+    // 구매업체: 구매수량 많은 순. sups = [[업체명, 최근단가, 최근구매일, 환율], ...]
+    if(it.sp){ const arr=Object.entries(it.sp).sort((a,b)=>b[1].q-a[1].q);
+      it.sups=arr.slice(0,6).map(([n,x])=>[n,x.p,x.d,x.r]); it.sup=arr.slice(0,2).map(x=>x[0]); delete it.sp; } }
 
   // (3) 품목등록리스트가 있으면 품명·품목구분은 그 파일을 우선 사용 ("[원재료]" → "원재료")
   let unregistered=0;
@@ -485,6 +511,7 @@ document.querySelectorAll(".tab").forEach(t=>t.onclick=()=>{
 function findItem(v){
   if(!erp||!v) return null;
   const c=normCode(v); if(erp.items[c]) return [c,erp.items[c]];
+  if(erp.items[c+".0"]) return [c+".0",erp.items[c+".0"]];
   const hit=Object.entries(erp.items).find(([,it])=>it.n===v.trim());
   return hit||null;
 }
@@ -506,6 +533,10 @@ function showItemInfo(){
   const [code,it]=f;
   if($("fCode").value!==code) $("fCode").value=code;
   if(it.n && !$("fName").value) $("fName").value=it.n;
+  // 구매업체 후보: 구매현황에서 이 품목을 산 업체들 (구매수량 많은 순)
+  const sups=it.sups||[];
+  $("supList").innerHTML=sups.map(([n,p,d])=>`<option value="${esc(n)}">최근 ${fmt(p)} · ${d}</option>`).join("");
+  if(!$("fSup").value && sups[0]){ $("fSup").value=sups[0][0]; $("fPrice").value=sups[0][1]||""; }
   const m=monthlyUse(it), left=monthsLeft(it), qty=Number($("fQty").value)||0;
   if(m===0){ box.className="item-info show gray"; box.innerHTML=`재고 <b>${fmt(it.s)}</b> · 최근 12개월 판매·구매 없음`; return; }
   box.className="item-info show "+colorOf(left);
@@ -516,9 +547,11 @@ function showItemInfo(){
 $("fCode").addEventListener("input", showItemInfo);
 $("fCode").addEventListener("change", ()=>{ $("fName").value=""; showItemInfo(); });
 $("fQty").addEventListener("input", showItemInfo);
+$("fCode").addEventListener("change", ()=>{ $("fSup").value=""; $("fPrice").value=""; showItemInfo(); });
+$("fSup").addEventListener("change", ()=>{ const f=findItem($("fCode").value); const x=f&&(f[1].sups||[]).find(s=>s[0]===$("fSup").value.trim()); if(x) $("fPrice").value=x[1]||""; });
 
 function resetForm(){
-  ["fCode","fQty","fName","fWho","fMemo"].forEach(id=>$(id).value="");
+  ["fCode","fQty","fName","fWho","fMemo","fSup","fPrice"].forEach(id=>$(id).value="");
   $("fDue").value=today(); selectedTeam=""; editingId=null;
   $("btnSubmit").textContent="+ 구매요청 추가"; $("btnCancelEdit").style.display="none";
   $("formError").textContent=""; $("itemInfo").className="item-info"; renderTeamPick();
@@ -527,9 +560,11 @@ $("btnCancelEdit").onclick=resetForm;
 
 $("btnSubmit").onclick=()=>{
   const item={ team:selectedTeam, code:normCode($("fCode").value), qty:Number($("fQty").value),
-    name:$("fName").value.trim(), due:$("fDue").value, who:$("fWho").value.trim(), memo:$("fMemo").value.trim() };
+    name:$("fName").value.trim(), due:$("fDue").value, who:$("fWho").value.trim(), memo:$("fMemo").value.trim(),
+    sup:$("fSup").value.trim(), price:Number($("fPrice").value)||0 };
+  { const f=findItem(item.code); const x=f&&(f[1].sups||[]).find(s=>s[0]===item.sup); item.rate = x ? x[3] : 0; }
   const miss=[]; if(!item.team)miss.push("요청팀"); if(!item.code)miss.push("품목코드"); if(!(item.qty>0))miss.push("수량");
-  if(!item.name)miss.push("품명"); if(!item.due)miss.push("입고요청일"); if(!item.who)miss.push("요청자");
+  if(!item.name)miss.push("품명"); if(!item.sup)miss.push("구매업체"); if(!item.due)miss.push("입고요청일"); if(!item.who)miss.push("요청자");
   if(miss.length){ $("formError").textContent=`필수값을 입력해 주세요: ${miss.join(", ")}`; return; }
   if(erp && !erp.items[item.code] && !confirm(`${item.code}는 재고현황에 없는 코드예요. 그래도 등록할까요?`)) return;
   const dup=requests.find(r=>r.code===item.code && r.status<2 && r.id!==editingId);
@@ -541,7 +576,7 @@ $("btnSubmit").onclick=()=>{
 
 function startEdit(id){
   const r=requests.find(x=>x.id===id); editingId=id; selectedTeam=r.team;
-  $("fCode").value=r.code; $("fQty").value=r.qty; $("fName").value=r.name; $("fDue").value=r.due; $("fWho").value=r.who; $("fMemo").value=r.memo;
+  $("fCode").value=r.code; $("fQty").value=r.qty; $("fName").value=r.name; $("fDue").value=r.due; $("fWho").value=r.who; $("fMemo").value=r.memo; $("fSup").value=r.sup||""; $("fPrice").value=r.price||"";
   $("btnSubmit").textContent="수정 저장"; $("btnCancelEdit").style.display="block"; renderTeamPick(); showItemInfo();
   window.scrollTo({top:0,behavior:"smooth"});
 }
@@ -564,7 +599,7 @@ function renderReq(){
 
   const q=$("reqSearch").value.trim().toLowerCase();
   const rows=requests.filter(r=>filterTeam==="전체"||r.team===filterTeam)
-    .filter(r=>!q||[r.code,r.name,r.who].some(v=>v.toLowerCase().includes(q)))
+    .filter(r=>!q||[r.code,r.name,r.who,r.sup||""].some(v=>String(v).toLowerCase().includes(q)))
     .sort((a,b)=>b.created.localeCompare(a.created)||b.id-a.id);
   if(!rows.length){ $("reqBody").innerHTML=`<tr><td colspan="8" class="empty">아직 구매요청이 없어요. 왼쪽에서 추가하거나 [발주 필요]에서 담아 보세요.</td></tr>`; return; }
 
@@ -580,7 +615,7 @@ function renderReq(){
       <td>${shortDate(r.created)}</td>
       <td><span class="team-badge"><span class="dot" style="background:var(--team-${esc(r.team)})"></span>${esc(r.team)}</span></td>
       <td class="code">${esc(r.code)}</td>
-      <td><b>${esc(r.name)}</b><div class="sub2">요청: ${esc(r.who)}</div>${stockLine}</td>
+      <td><b>${esc(r.name)}</b><div class="sub2">요청: ${esc(r.who)}${r.sup?` · <span style="color:#1c7ed6">업체 ${esc(r.sup)}</span>`:' · <span class="m-red">업체 미정</span>'}${r.price?` · 단가 ${fmt(r.price)}`:""}</div>${stockLine}</td>
       <td class="r"><b>${fmt(r.qty)}</b>${plus}</td>
       <td><span class="${late?"m-red":""}">${shortDate(r.due)}${late?" 지연":""}</span><br><span class="status s${r.status}" data-act="status" data-id="${r.id}">● ${STATUSES[r.status]}</span></td>
       <td class="memo" title="${esc(r.memo)}">${esc(r.memo)||"-"}</td>
@@ -594,6 +629,46 @@ $("reqBody").onclick=e=>{
   if(el.dataset.act==="del" && confirm(`"${r.name}" 요청을 삭제할까요?`)){ requests=requests.filter(x=>x.id!==id); saveReq(); renderReq(); syncRemove(id); }
 };
 $("reqSearch").oninput=renderReq;
+
+// ---------- 업체별 구매입력 파일 (ERP 구매입력 양식) ----------
+const TPL_COLS=["일자","순번","거래처코드","거래처명","담당자","입고창고","거래유형","통화","환율","프로젝트","품목코드","품목명","규격","수량","단가","외화금액","공급가액","부가세","적요"];
+const KEY_TPL="pr-dashboard-tpl";
+const tplSet=JSON.parse(localStorage.getItem(KEY_TPL)||"{}");
+[["tDam","dam"],["tWh","wh"],["tType","type"],["tCur","cur"]].forEach(([id,k])=>{ if(tplSet[k]!==undefined) $(id).value=tplSet[k];
+  $(id).addEventListener("input",()=>{ tplSet[k]=$(id).value.trim(); localStorage.setItem(KEY_TPL,JSON.stringify(tplSet)); }); });
+
+// 요청 1건 → 양식 1줄
+function tplRow(r, ymd){
+  const ovs = isOverseas(r.sup), qty=Number(r.qty)||0, price=Number(r.price)||0;
+  const rate = ovs ? (Number(r.rate)||0) : 0;
+  const fx = ovs ? Math.round(qty*price*100)/100 : "";
+  const supply = ovs ? Math.round(qty*price*(rate||1)) : Math.round(qty*price);
+  const vat = ovs ? 0 : Math.round(supply*0.1);
+  const memo = [`구매요청 ${r.team}`, r.who, `입고요청 ${r.due}`, r.memo].filter(Boolean).join(" / ");
+  return [ymd, 1, "", r.sup, $("tDam").value.trim(), $("tWh").value.trim(), $("tType").value.trim(),
+          ovs?($("tCur").value.trim()||"USD"):"", ovs&&rate?rate:"", "", r.code, r.name, "", qty, price||"", fx, price?supply:"", price?vat:"", memo];
+}
+function safeName(s){ return String(s).replace(/[\\/:*?"<>|]/g,"_").trim()||"업체미정"; }
+
+$("btnTpl").onclick=async()=>{
+  const scope=$("tScope").value;
+  const list=requests.filter(r=>scope==="all" ? r.status<2 : r.status===0);
+  if(!list.length){ alert("파일로 만들 요청이 없어요. (대상: "+(scope==="all"?"입고완료 제외 전체":"접수 상태")+")"); return; }
+  const groups={}; for(const r of list) (groups[r.sup||"업체미정"] ||= []).push(r);
+  const names=Object.keys(groups).sort((a,b)=>a.localeCompare(b,"ko"));
+  if(!confirm(`${list.length}건을 업체 ${names.length}곳의 파일로 만들어요.\n\n${names.map(n=>`· ${n} (${groups[n].length}건)`).join("\n")}\n\n파일이 여러 개 내려받아져요. 브라우저가 "여러 파일 다운로드"를 물으면 허용해 주세요.`)) return;
+  const ymd=today().replaceAll("-","");
+  for(const n of names){
+    const aoa=[TPL_COLS, ...groups[n].map(r=>tplRow(r, ymd))];
+    const ws=XLSX.utils.aoa_to_sheet(aoa);
+    // 품목코드·일자는 글자로 저장 (717062.0 같은 코드가 숫자로 바뀌지 않게)
+    for(let i=1;i<aoa.length;i++){ for(const col of [0,10]){ const ref=XLSX.utils.encode_cell({r:i,c:col}); if(ws[ref]){ ws[ref].t="s"; ws[ref].v=String(aoa[i][col]); ws[ref].z="@"; } } }
+    ws["!cols"]=TPL_COLS.map((h,i)=>({wch:[10,5,10,22,8,8,10,6,8,8,14,30,8,8,10,10,12,10,40][i]}));
+    const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "구매입력");
+    XLSX.writeFile(wb, `구매입력_${safeName(n)}_${ymd}.xlsx`);
+    await new Promise(res=>setTimeout(res,400));   // 연속 다운로드 간격
+  }
+};
 
 // =====================================================================
 // 7. 발주 필요 (재주문점 방식)
@@ -718,8 +793,9 @@ $("btnToReq").onclick=()=>{
   let n=0; const added=[];
   for(const c of checked){ const r=allRows.find(x=>x.c===c); if(!r) continue;
     const due=new Date(); due.setDate(due.getDate()+Math.round((r.L||1)*30));
+    const s0=(erp.items[c].sups||[])[0]||[];
     const it={id:Date.now()+n, created:today(), status:0, team:"자재", code:c, name:r.n, qty:Math.max(r.short,1),
-      due:isoOf(due), who, memo:`발주 필요에서 담음 (${r.sup[0]||"구매처 미정"})`};
+      due:isoOf(due), who, memo:"발주 필요에서 담음", sup:s0[0]||"", price:s0[1]||0, rate:s0[3]||0};
     requests.push(it); added.push(it); n++; }
   checked.clear(); saveReq(); renderReq(); renderNeed(); syncAdd(added);
   alert(`${n}품목을 구매요청에 담았어요. 입고요청일은 리드타임 기준으로 넣었어요. 필요하면 수정해 주세요.`);
@@ -744,7 +820,8 @@ let sx = null;
 function buildSales(rows){
   const cust=[], ci={}, by={}, names={};
   for(const r of rows){
-    const d=toDate(r["일자"]); const c=normCode(r["품목코드"]); if(!d||!c) continue;
+    const d=toDate(r["일자"]); let c=normCode(r["품목코드"]); if(!d||!c) continue;
+    if(erp && !erp.items[c] && erp.items[c+".0"]) c=c+".0";   // 숫자로 바뀐 코드 바로잡기
     const name=String(r["거래처명"]??"").trim();
     if(!(name in ci)){ ci[name]=cust.length; cust.push(name); }
     const ymd=d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate();
