@@ -3,9 +3,9 @@
  * ---------------------------------------------------------------
  * 이 코드는 구글 시트의 [확장 프로그램] → [Apps Script]에 붙여넣어 씁니다.
  * - 대시보드에서 보낸 구매요청을 'requests' 시트에 저장합니다.
- * - 새 요청이 들어오면 구매업체마다 따로 된 구글 시트(ERP 구매입력 양식)에 한 줄씩 추가합니다.
- *   드라이브의 "구매요청_업체별" 폴더 안에 "구매입력_업체명" 파일로 쌓여요.
- * - NOTIFY_EMAIL 을 넣으면 메일로 알리고, 해당 업체 파일을 엑셀(.xlsx)로 첨부합니다.
+ * - 새 요청이 들어오면 요청 1건마다 ERP 구매입력 양식 엑셀 파일을 만들어 저장합니다.
+ *   내 드라이브 "구매요청_업체별/업체명" 폴더에 "발주날짜_번호_품번.xlsx" (예: 20261206_001_717040.0.xlsx)
+ * - NOTIFY_EMAIL 을 넣으면 메일로 알리고, 만든 엑셀 파일을 첨부합니다.
  * - TEAMS_WEBHOOK 을 넣으면 팀즈 채널에도 알림 카드를 올립니다. (선택)
  */
 
@@ -108,63 +108,66 @@ function folder_() {
   const it = DriveApp.getFoldersByName(FOLDER_NAME);
   return it.hasNext() ? it.next() : DriveApp.createFolder(FOLDER_NAME);
 }
-// 업체 파일 찾기 (없으면 양식 머리줄을 넣어 새로 만듦)
-function supplierSheet_(sup) {
-  const name = "구매입력_" + (sup || "업체미정");
-  const folder = folder_();
-  const files = folder.getFilesByName(name);
-  let ss;
-  if (files.hasNext()) ss = SpreadsheetApp.open(files.next());
-  else {
-    ss = SpreadsheetApp.create(name);
-    DriveApp.getFileById(ss.getId()).moveTo(folder);
-    const sh = ss.getSheets()[0].setName("구매입력");
-    sh.appendRow(TPL_COLS); sh.setFrozenRows(1);
-    sh.getRange("A:A").setNumberFormat("@"); sh.getRange("K:K").setNumberFormat("@");   // 일자·품목코드는 글자로
-  }
-  return ss;
+// 업체 폴더 찾기 (구매요청_업체별/업체명, 없으면 새로 만듦)
+function supplierFolder_(sup) {
+  const root = folder_(), name = sup || "업체미정";
+  const it = root.getFoldersByName(name);
+  return it.hasNext() ? it.next() : root.createFolder(name);
 }
+// 오늘 날짜의 다음 번호 (001, 002, ...) - 날짜가 바뀌면 001부터 다시
+function nextNo_(day) {
+  const props = PropertiesService.getScriptProperties();
+  const key = "no_" + day, n = Number(props.getProperty(key) || 0) + 1;
+  props.setProperty(key, String(n));
+  return ("00" + n).slice(-3);
+}
+// 파일 이름에 못 쓰는 글자 정리
+const safe_ = s => String(s ?? "").replace(/[\\/:*?"<>|]/g, "_").trim();
 // 요청 1건 → 양식 1줄
-function tplRow_(o) {
+function tplRow_(o, day) {
   const ovs = isOverseas_(o.sup), qty = Number(o.qty) || 0, price = Number(o.price) || 0, rate = ovs ? (Number(o.rate) || 0) : 0;
   const supply = Math.round(qty * price * (ovs ? (rate || 1) : 1));
   const memo = ["구매요청 " + o.team, o.who, "입고요청 " + o.due, o.memo].filter(String).join(" / ");
-  return [Utilities.formatDate(new Date(), "Asia/Seoul", "yyyyMMdd"), 1, "", o.sup, TPL_MANAGER, TPL_WAREHOUSE, TPL_TRADE_TYPE,
+  return [day, 1, "", o.sup, TPL_MANAGER, TPL_WAREHOUSE, TPL_TRADE_TYPE,
           ovs ? TPL_FX_CURRENCY : "", ovs && rate ? rate : "", "", String(o.code), o.name, "", qty, price || "",
           ovs ? Math.round(qty * price * 100) / 100 : "", price ? supply : "", price ? (ovs ? 0 : Math.round(supply * 0.1)) : "", memo];
 }
+// 요청 1건마다 엑셀 파일 1개: 구매요청_업체별/업체명/발주날짜_번호_품번.xlsx
 function saveBySupplier_(items) {
-  const groups = {};
-  items.forEach(o => (groups[o.sup || "업체미정"] = groups[o.sup || "업체미정"] || []).push(o));
-  return Object.keys(groups).map(sup => {
-    const ss = supplierSheet_(sup);
-    const sh = ss.getSheets()[0];
-    const rows = groups[sup].map(tplRow_);
-    sh.getRange(sh.getLastRow() + 1, 1, rows.length, TPL_COLS.length).setValues(rows);
-    return { sup, ss, count: rows.length };
+  const day = Utilities.formatDate(new Date(), "Asia/Seoul", "yyyyMMdd");
+  return items.map(o => {
+    const fileName = `${day}_${nextNo_(day)}_${safe_(o.code)}`;
+    // 임시 구글 시트에 양식을 채운 뒤 엑셀로 바꿔 저장하고, 임시 시트는 지움
+    const tmp = SpreadsheetApp.create(fileName);
+    const sh = tmp.getSheets()[0].setName("구매입력");
+    sh.getRange("A:A").setNumberFormat("@"); sh.getRange("K:K").setNumberFormat("@");   // 일자·품목코드는 글자로
+    sh.getRange(1, 1, 2, TPL_COLS.length).setValues([TPL_COLS, tplRow_(o, day)]);
+    SpreadsheetApp.flush();
+    const blob = exportXlsx_(tmp, fileName + ".xlsx");
+    DriveApp.getFileById(tmp.getId()).setTrashed(true);
+    const file = supplierFolder_(o.sup).createFile(blob);
+    return { sup: o.sup || "업체미정", name: fileName + ".xlsx", file, blob };
   });
 }
 
 // 새 요청 알림: 메일(업체 파일 엑셀 첨부) + 팀즈(선택)
 function notify_(items, saved) {
   SpreadsheetApp.flush();
-  const when = Utilities.formatDate(new Date(), "Asia/Seoul", "yyyyMMdd");
   const lines = items.map(o => `[${o.team}] ${o.sup || "업체미정"} · ${o.name} (${o.code}) ${Number(o.qty).toLocaleString()}개 · 입고요청 ${o.due} · 요청 ${o.who}${o.memo ? " · " + o.memo : ""}`);
 
   if (NOTIFY_EMAIL) {
     const rows = items.map(o => `<tr><td>${esc_(o.sup)}</td><td>${esc_(o.team)}</td><td>${esc_(o.code)}</td><td>${esc_(o.name)}</td><td style="text-align:right">${Number(o.qty).toLocaleString()}</td><td style="text-align:right">${o.price ? Number(o.price).toLocaleString() : ""}</td><td>${esc_(o.due)}</td><td>${esc_(o.who)}</td></tr>`).join("");
-    const html = `<p>구매요청 <b>${items.length}건</b>이 접수돼 업체별 구매입력 파일에 추가됐어요.</p>
+    const html = `<p>구매요청 <b>${items.length}건</b>이 접수돼 ERP 구매입력 양식 파일로 저장됐어요.</p>
       <table border="1" cellpadding="6" style="border-collapse:collapse;font-size:13px">
       <tr style="background:#eef3f6"><th>구매업체</th><th>요청팀</th><th>품목코드</th><th>품명</th><th>수량</th><th>단가</th><th>입고요청일</th><th>요청자</th></tr>${rows}</table>
-      <p>첨부: ${saved.map(x => `구매입력_${esc_(x.sup)}.xlsx (${x.count}줄 추가)`).join(", ")}<br>
-      드라이브 "${FOLDER_NAME}" 폴더: ${saved.map(x => `<a href="${x.ss.getUrl()}">${esc_(x.sup)}</a>`).join(" · ")}
+      <p>드라이브 "${FOLDER_NAME}" 폴더에 저장한 파일 (첨부): ${saved.map(x => `<a href="${x.file.getUrl()}">${esc_(x.sup)}/${esc_(x.name)}</a>`).join(" · ")}
       ${DASHBOARD_URL ? `<br><a href="${DASHBOARD_URL}">대시보드 열기</a>` : ""}</p>`;
     MailApp.sendEmail({
       to: NOTIFY_EMAIL,
-      subject: `[구매요청] ${items.length}건 접수 - ${saved.map(x => x.sup).join(", ")}`,
+      subject: `[구매요청] ${items.length}건 접수 - ${[...new Set(saved.map(x => x.sup))].join(", ")}`,
       body: lines.join("\n"),
       htmlBody: html,
-      attachments: saved.map(x => exportXlsx_(x.ss, `구매입력_${x.sup}_${when}.xlsx`))
+      attachments: saved.map(x => x.blob)
     });
   }
 

@@ -412,9 +412,11 @@ function buildSummary({stock,sales,purchase,master}){
   add(sales,"ms",false); add(purchase,"mp",true);
   for(const it of Object.values(items)){ delete it.nd;
     // 구매처: 구매수량 많은 순 상위 2곳
-    // 구매업체: 구매수량 많은 순. sups = [[업체명, 최근단가, 최근구매일, 환율], ...]
+    // 구매업체 후보: 가장 최근에 산 업체가 맨 앞. sups = [[업체명, 최근단가, 최근구매일, 환율], ...]
     if(it.sp){ const arr=Object.entries(it.sp).sort((a,b)=>b[1].q-a[1].q);
-      it.sups=arr.slice(0,6).map(([n,x])=>[n,x.p,x.d,x.r]); it.sup=arr.slice(0,2).map(x=>x[0]); delete it.sp; } }
+      it.sup=arr.slice(0,2).map(x=>x[0]);
+      it.sups=Object.entries(it.sp).filter(([,x])=>x.d).sort((a,b)=>b[1].d.localeCompare(a[1].d)).slice(0,6).map(([n,x])=>[n,x.p,x.d,x.r]);
+      delete it.sp; } }
 
   // (3) 품목등록리스트가 있으면 품명·품목구분은 그 파일을 우선 사용 ("[원재료]" → "원재료")
   let unregistered=0;
@@ -533,10 +535,15 @@ function showItemInfo(){
   const [code,it]=f;
   if($("fCode").value!==code) $("fCode").value=code;
   if(it.n && !$("fName").value) $("fName").value=it.n;
-  // 구매업체 후보: 구매현황에서 이 품목을 산 업체들 (구매수량 많은 순)
-  const sups=it.sups||[];
+  // 구매업체·단가 자동 입력: 구매현황에서 이 품목을 가장 최근에 산 업체와 그때 단가
+  const sups=[...(it.sups||[])].sort((a,b)=>String(b[2]).localeCompare(String(a[2])));
   $("supList").innerHTML=sups.map(([n,p,d])=>`<option value="${esc(n)}">최근 ${fmt(p)} · ${d}</option>`).join("");
-  if(!$("fSup").value && sups[0]){ $("fSup").value=sups[0][0]; $("fPrice").value=sups[0][1]||""; }
+  const fs=$("fSup");
+  if(fs.dataset.code!==code && (!fs.value || fs.dataset.auto==="1")){   // 직접 고친 업체는 덮어쓰지 않음
+    fs.value=sups[0]?sups[0][0]:""; $("fPrice").value=sups[0]?(sups[0][1]||""):""; fs.dataset.auto="1"; fs.dataset.code=code;
+  }
+  if(!it.sups && !Object.values(erp.items).some(x=>x.sups)) $("fSup").placeholder="구매현황을 다시 불러오면 자동으로 들어가요";
+  else if(!sups.length) $("fSup").placeholder="구매현황에 구매 기록 없음 (직접 입력)";
   const m=monthlyUse(it), left=monthsLeft(it), qty=Number($("fQty").value)||0;
   if(m===0){ box.className="item-info show gray"; box.innerHTML=`재고 <b>${fmt(it.s)}</b> · 최근 12개월 판매·구매 없음`; return; }
   box.className="item-info show "+colorOf(left);
@@ -547,11 +554,12 @@ function showItemInfo(){
 $("fCode").addEventListener("input", showItemInfo);
 $("fCode").addEventListener("change", ()=>{ $("fName").value=""; showItemInfo(); });
 $("fQty").addEventListener("input", showItemInfo);
-$("fCode").addEventListener("change", ()=>{ $("fSup").value=""; $("fPrice").value=""; showItemInfo(); });
+$("fSup").addEventListener("input", ()=>{ $("fSup").dataset.auto=""; });
 $("fSup").addEventListener("change", ()=>{ const f=findItem($("fCode").value); const x=f&&(f[1].sups||[]).find(s=>s[0]===$("fSup").value.trim()); if(x) $("fPrice").value=x[1]||""; });
 
 function resetForm(){
   ["fCode","fQty","fName","fWho","fMemo","fSup","fPrice"].forEach(id=>$(id).value="");
+  $("fSup").dataset.auto=""; $("fSup").dataset.code="";
   $("fDue").value=today(); selectedTeam=""; editingId=null;
   $("btnSubmit").textContent="+ 구매요청 추가"; $("btnCancelEdit").style.display="none";
   $("formError").textContent=""; $("itemInfo").className="item-info"; renderTeamPick();
@@ -576,7 +584,7 @@ $("btnSubmit").onclick=()=>{
 
 function startEdit(id){
   const r=requests.find(x=>x.id===id); editingId=id; selectedTeam=r.team;
-  $("fCode").value=r.code; $("fQty").value=r.qty; $("fName").value=r.name; $("fDue").value=r.due; $("fWho").value=r.who; $("fMemo").value=r.memo; $("fSup").value=r.sup||""; $("fPrice").value=r.price||"";
+  $("fCode").value=r.code; $("fQty").value=r.qty; $("fName").value=r.name; $("fDue").value=r.due; $("fWho").value=r.who; $("fMemo").value=r.memo; $("fSup").value=r.sup||""; $("fPrice").value=r.price||""; $("fSup").dataset.auto=""; $("fSup").dataset.code="";
   $("btnSubmit").textContent="수정 저장"; $("btnCancelEdit").style.display="block"; renderTeamPick(); showItemInfo();
   window.scrollTo({top:0,behavior:"smooth"});
 }
