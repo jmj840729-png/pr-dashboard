@@ -110,6 +110,25 @@
   .kv { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-top:12px; }
   .loading { position:fixed; inset:0; background:rgba(27,42,65,.55); color:#fff; display:none; align-items:center; justify-content:center; font-size:18px; z-index:10; }
   .loading.show { display:flex; }
+  .sales-top { display:grid; grid-template-columns:1.1fr 1.2fr 1fr; gap:0; border:1px solid var(--line); border-radius:10px; margin-top:8px; }
+  .sales-top > div { padding:16px; } .sales-top > div + div { border-left:1px solid var(--line); }
+  .big { font-size:30px; font-weight:700; } .big small { font-size:14px; font-weight:400; }
+  .rank { list-style:none; margin:8px 0 0; padding:0; }
+  .rank li { display:grid; grid-template-columns:22px 1fr auto 44px; gap:6px; padding:8px 0; border-bottom:1px dashed var(--line); align-items:baseline; }
+  .rank .r2 { grid-column:2 / 4; text-align:right; color:var(--muted); font-size:11px; }
+  .rank .pct { color:var(--muted); font-size:12px; text-align:right; }
+  .mchart { display:flex; align-items:flex-end; gap:8px; height:190px; border-bottom:1px solid var(--line); margin-top:22px; }
+  .mchart .col { flex:1; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; height:100%; }
+  .mchart .b { width:70%; background:#3f7d8c; border-radius:2px 2px 0 0; min-height:0; }
+  .mchart .b:hover { background:var(--navy); }
+  .mchart .v { font-size:11px; color:var(--text); margin-bottom:3px; font-weight:600; }
+  .mlabels { display:flex; gap:8px; } .mlabels div { flex:1; text-align:center; font-size:11px; color:var(--muted); padding-top:4px; }
+  .shops { display:grid; grid-template-columns:1fr 1fr 1fr 1fr; gap:8px; margin-top:8px; }
+  .shops .head { grid-column:span 2; font-size:12px; color:var(--muted); }
+  .shops a { display:block; text-align:center; padding:11px 4px; border:1px solid var(--line); border-radius:8px; background:#f8f9fa; color:var(--text); text-decoration:none; font-size:13px; font-weight:600; }
+  .shops a:hover { background:#eef1f4; }
+  .recent3 { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin-top:14px; }
+  .recent3 .panel h4 { margin:0; font-size:12px; color:var(--muted); font-weight:500; }
 </style>
 </head>
 <body>
@@ -212,12 +231,22 @@
   <!-- ===================== 3. 판매 조회 ===================== -->
   <section class="page" id="pSales">
     <section class="panel">
-      <div class="toolbar">
-        <input id="salesCode" list="codeList" placeholder="품목코드 또는 품명" style="width:320px" autocomplete="off">
-        <button class="btn primary" id="btnSalesGo">조회</button>
+      <div class="board-head" style="margin-bottom:4px"><h2>판매 조회 <span class="muted" style="font-size:13px;font-weight:400">제품/상품 판매현황</span></h2></div>
+      <div class="muted" id="salesBasis" style="margin-bottom:12px"></div>
+      <div class="toolbar" style="align-items:flex-end">
+        <div><div class="muted">품목코드</div><input id="salesCode" list="codeList" placeholder="품목코드 또는 품명" style="width:240px" autocomplete="off"></div>
+        <div><div class="muted">시작일</div><input type="date" id="salesFrom"></div>
+        <div><div class="muted">종료일</div><input type="date" id="salesTo"></div>
+        <button class="btn primary" id="btnSalesGo" style="padding:9px 22px">조회</button>
+        <label style="margin-left:8px"><input type="checkbox" id="exGroup" checked> 그룹사(플로우텍) 거래 제외</label>
       </div>
-      <div id="salesResult"><p class="empty">품목을 입력하면 최근 12개월 판매·구매 추이를 보여 드려요.</p></div>
+      <div class="toolbar">
+        <button class="btn" data-range="thisMonth">이번 달</button><button class="btn" data-range="lastMonth">지난달</button>
+        <button class="btn" data-range="thisYear">올해</button><button class="btn" data-range="lastYear">작년</button>
+      </div>
+      <div id="salesResult"><p class="empty">품목코드를 넣고 [조회]를 누르면 기간별 판매량, 판매처 순위, 월별 추이를 보여 드려요.</p></div>
     </section>
+    <div id="salesRecent" class="recent3"></div>
   </section>
 </main>
 <div class="loading" id="loading">엑셀 파일을 읽는 중이에요… (몇 초 걸려요)</div>
@@ -296,6 +325,7 @@ $("erpInput").onchange = async e => {
     if(missing.length){ alert(`이 파일을 찾지 못했어요: ${missing.join(", ")}\n재고현황·판매현황·구매현황(+품목등록리스트)을 한 번에 선택해 주세요.`); return; }
     erp = buildSummary(got);
     localStorage.setItem(KEY_ERP, JSON.stringify(erp));
+    sx = buildSales(got.sales); saveSales();
     renderAll();
   } catch(err){ console.error(err); alert("파일을 읽다가 문제가 생겼어요: "+err.message); }
   finally{ $("loading").classList.remove("show"); }
@@ -358,6 +388,7 @@ function saveReq(){ localStorage.setItem(KEY_REQ, JSON.stringify(requests)); }
 function loadAll(){
   requests = JSON.parse(localStorage.getItem(KEY_REQ)||"[]");
   erp = JSON.parse(localStorage.getItem(KEY_ERP)||"null");
+  sx = JSON.parse(localStorage.getItem(KEY_SALES)||"null");
 }
 $("btnSave").onclick = () => {
   const blob=new Blob([JSON.stringify(requests,null,2)],{type:"application/json"});
@@ -568,30 +599,139 @@ $("btnCsv").onclick=()=>{
 // =====================================================================
 // 8. 판매 조회
 // =====================================================================
+// 판매 내역을 거래 단위로 압축 저장: { cust:[거래처명...], names:{코드:품명}, by:{코드:[[yyyymmdd, 거래처번호, 수량, 공급가액],...]} }
+const KEY_SALES = "pr-dashboard-sales";
+const GROUP_CUST = /플로우텍/;            // 그룹사 내부거래로 보고 뺄 거래처
+let sx = null;
+
+function buildSales(rows){
+  const cust=[], ci={}, by={}, names={};
+  for(const r of rows){
+    const d=toDate(r["일자"]); const c=normCode(r["품목코드"]); if(!d||!c) continue;
+    const name=String(r["거래처명"]??"").trim();
+    if(!(name in ci)){ ci[name]=cust.length; cust.push(name); }
+    const ymd=d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate();
+    const q=Number(r["수량"])||0, amt=Number(r["공급가액"])||0;
+    (by[c] ||= []).push([ymd, ci[name], q, amt]);
+    if(r["품목명"]) names[c]=String(r["품목명"]).trim();
+  }
+  return {cust, by, names};
+}
+function saveSales(){
+  try{ localStorage.setItem(KEY_SALES, JSON.stringify(sx)); }
+  catch(e){ console.warn("판매 내역이 커서 브라우저에 저장하지 못했어요. 새로 열 때 ERP 데이터를 다시 불러와 주세요.", e); }
+}
+
+const ymdOf = iso => Number(iso.replaceAll("-",""));
+const isoOf = d => { const x=new Date(d); x.setMinutes(x.getMinutes()-x.getTimezoneOffset()); return x.toISOString().slice(0,10); };
+const won = n => "₩"+Math.round(n).toLocaleString();
+
+function salesCodeOf(v){
+  if(!sx||!v) return null;
+  const c=normCode(v); if(sx.by[c]) return c;
+  const byName=Object.entries(sx.names).find(([,n])=>n===v.trim()); if(byName) return byName[0];
+  const f=findItem(v); return f && sx.by[f[0]] ? f[0] : (f?f[0]:null);
+}
+function salesRows(code, fromYmd, toYmd){
+  const ex=$("exGroup").checked;
+  return (sx.by[code]||[]).filter(r=>r[0]>=fromYmd && r[0]<=toYmd && !(ex && GROUP_CUST.test(sx.cust[r[1]])));
+}
+// 거래처별 합계 → 수량 큰 순
+function rankOf(rows){
+  const m={}; for(const [,ci,q,a] of rows){ (m[ci] ||= {q:0,a:0}); m[ci].q+=q; m[ci].a+=a; }
+  const tot=rows.reduce((s,r)=>s+r[2],0);
+  return Object.entries(m).map(([ci,v])=>({name:sx.cust[ci],q:v.q,a:v.a,pct:tot?v.q/tot*100:0})).sort((a,b)=>b.q-a.q);
+}
+function rankHtml(rank, max=5){
+  if(!rank.length) return `<p class="muted">판매 내역이 없어요.</p>`;
+  return `<ul class="rank">${rank.slice(0,max).map((r,i)=>`<li><span>${i+1}</span><span>${esc(r.name)}</span><b>${fmt(r.q)}</b><span class="pct">${r.pct.toFixed(0)}%</span>
+    <span class="r2">${won(r.a)} · 평균 ${r.q?won(r.a/r.q):"-"}/개</span></li>`).join("")}</ul>`;
+}
+// 색상 표기 뺀 품번: 끝의 ".BN", ".CR" 같은 영문/한글 꼬리 제거 (TF-B5817.BN → TF-B5817)
+const baseCode = c => c.replace(/\.[A-Z가-힣]+[0-9]*$/,"");
+const SHOPS = [
+  ["네이버쇼핑","https://search.shopping.naver.com/search/all?query="],["쿠팡","https://www.coupang.com/np/search?q="],
+  ["11번가","https://search.11st.co.kr/Search.tmall?kwd="],["G마켓","https://www.gmarket.co.kr/n/search?keyword="],
+  ["옥션","https://www.auction.co.kr/n/search?keyword="],["다나와","https://search.danawa.com/dsearch.php?query="],
+  ["오늘의집","https://ohou.se/search/index?query="],["구글","https://www.google.com/search?q="] ];
+const shopLink = ([n,u],q) => `<a href="${u}${encodeURIComponent(q)}" target="_blank" rel="noopener">${n}</a>`;
+// 왼쪽 2칸 = 품번 그대로, 오른쪽 2칸 = 색상 뺀 품번 (한 줄에 쇼핑몰 2개씩)
+const shopGrid = (q1,q2) => { let h=""; for(let i=0;i<SHOPS.length;i+=2) h+=shopLink(SHOPS[i],q1)+shopLink(SHOPS[i+1],q1)+shopLink(SHOPS[i],q2)+shopLink(SHOPS[i+1],q2); return h; };
+
+function setRange(kind){
+  const t=new Date(); let a,b;
+  if(kind==="thisMonth"){ a=new Date(t.getFullYear(),t.getMonth(),1); b=t; }
+  if(kind==="lastMonth"){ a=new Date(t.getFullYear(),t.getMonth()-1,1); b=new Date(t.getFullYear(),t.getMonth(),0); }
+  if(kind==="thisYear"){ a=new Date(t.getFullYear(),0,1); b=t; }
+  if(kind==="lastYear"){ a=new Date(t.getFullYear()-1,0,1); b=new Date(t.getFullYear()-1,11,31); }
+  $("salesFrom").value=isoOf(a); $("salesTo").value=isoOf(b);
+}
+document.querySelectorAll("[data-range]").forEach(b=>b.onclick=()=>{ setRange(b.dataset.range); if($("salesCode").value) renderSales(); });
+
 function renderSales(){
-  const box=$("salesResult");
-  if(!erp){ box.innerHTML=`<p class="empty">ERP 데이터를 먼저 불러와 주세요.</p>`; return; }
-  const f=findItem($("salesCode").value); if(!f){ box.innerHTML=`<p class="empty">품목을 찾지 못했어요.</p>`; return; }
-  const [c,it]=f; const m=monthlyUse(it), left=monthsLeft(it);
-  const labels=[...Array(12)].map((_,i)=>{ const k=erp.meta.endYM-11+i; return `${String(k%12+1)}월`; });
-  const bars=(arr,color)=>{ const mx=Math.max(...arr,1); return `<div class="bars">${arr.map(v=>`<div class="bar" style="height:${Math.max(v,0)/mx*100}%;background:${color}"><span>${v?fmt(v):""}</span></div>`).join("")}</div><div class="bar-labels">${labels.map(l=>`<div>${l}</div>`).join("")}</div>`; };
-  box.innerHTML=`<h2 style="font-size:16px;margin:8px 0 0">${esc(it.n||"(품명 없음)")} <span class="muted" style="font-family:Consolas">${esc(c)}</span></h2>
-    <div class="kv">
-      <div class="card"><div class="label">재고 (${erp.meta.stockDate})</div><div class="num">${fmt(it.s)}</div></div>
-      <div class="card"><div class="label">월평균 소요</div><div class="num">${m.toFixed(1)}</div></div>
-      <div class="card"><div class="label">소진 예상</div><div class="num ${m>0?"m-"+colorOf(left):""}">${m>0?left.toFixed(1)+"개월":"-"}</div></div>
-      <div class="card"><div class="label">품목구분 · 최근 구매</div><div class="num" style="font-size:18px">${esc(it.t||"판매품")} · ${it.lp||"-"}</div></div>
+  const box=$("salesResult"), recent=$("salesRecent"); recent.innerHTML="";
+  if(!sx){ box.innerHTML=`<p class="empty">ERP 데이터를 먼저 불러와 주세요.</p>`; return; }
+  const code=salesCodeOf($("salesCode").value);
+  if(!code){ box.innerHTML=`<p class="empty">품목을 찾지 못했어요. 품목코드를 확인해 주세요.</p>`; return; }
+  $("salesCode").value=code;
+  const name=erp?.items[code]?.n || sx.names[code] || "(품명 없음)";
+  const from=$("salesFrom").value, to=$("salesTo").value;
+  const rows=salesRows(code, ymdOf(from), ymdOf(to));
+  const q=rows.reduce((s,r)=>s+r[2],0), amt=rows.reduce((s,r)=>s+r[3],0);
+  const all=(sx.by[code]||[]).filter(r=>r[0]>=ymdOf(from)&&r[0]<=ymdOf(to));
+  const groupQ=all.filter(r=>GROUP_CUST.test(sx.cust[r[1]])).reduce((s,r)=>s+r[2],0);
+
+  // 월별 막대: 시작월 ~ 종료월
+  const f=new Date(from), t=new Date(to), months=[];
+  for(let y=f.getFullYear(), m=f.getMonth(); y*12+m<=t.getFullYear()*12+t.getMonth(); m++){ if(m>11){m=0;y++;} months.push([y,m]); }
+  const mdata=months.map(([y,m])=>{ const lo=y*10000+(m+1)*100, hi=lo+99; const rs=rows.filter(r=>r[0]>=lo&&r[0]<=hi);
+    return {y,m,q:rs.reduce((s,r)=>s+r[2],0),rank:rankOf(rs)}; });
+  const mx=Math.max(1,...mdata.map(d=>d.q));
+  const chart = months.length>36 ? `<p class="muted">기간이 3년을 넘으면 월별 그래프는 생략해요.</p>` :
+    `<div class="mchart">${mdata.map(d=>`<div class="col" title="${d.y}년 ${d.m+1}월: ${fmt(d.q)}개${d.rank.map(r=>`\n· ${r.name} ${fmt(r.q)}`).join("")}">
+        ${d.q?`<div class="v">${fmt(d.q)}</div>`:""}<div class="b" style="height:${Math.max(d.q,0)/mx*85}%"></div></div>`).join("")}</div>
+     <div class="mlabels">${mdata.map((d,i)=>`<div>${i===0||d.m===0?`${String(d.y).slice(2)}.${d.m+1}`:`${d.m+1}월`}</div>`).join("")}</div>`;
+
+  box.innerHTML=`<div class="sales-top">
+    <div>
+      <div><b style="font-family:Consolas">${esc(code)}</b> · ${esc(name)}</div>
+      <div style="margin:10px 0 4px"><span class="big">${fmt(q)}<small> 개</small></span> &nbsp;<b style="font-size:18px">${won(amt)}</b> <span class="muted">판매금액(공급가액) · 평균 ${q?won(amt/q):"-"}/개</span></div>
+      <div class="muted">${from} ~ ${to} 판매량 · 판매 ${rows.length}건${$("exGroup").checked?` · 그룹사 제외분 ${fmt(groupQ)}개`:""}</div>
+      <div style="margin-top:14px;font-weight:600">판매처 순위</div>${rankHtml(rankOf(rows))}
     </div>
-    <h3 style="font-size:14px;margin:22px 0 0">월별 판매수량 (최근 12개월, 합계 ${fmt(it.ms.reduce((a,b)=>a+b,0))})</h3>${bars(it.ms,"var(--accent)")}
-    <h3 style="font-size:14px;margin:22px 0 0">월별 구매수량 (최근 12개월, 합계 ${fmt(it.mp.reduce((a,b)=>a+b,0))})</h3>${bars(it.mp,"#7b8794")}`;
+    <div>
+      <div style="font-weight:600">월별 판매량</div><div class="muted">${$("exGroup").checked?"그룹사 거래 제외 · ":""}막대에 마우스를 올리면 업체별 수량</div>
+      ${chart}
+    </div>
+    <div>
+      <div style="font-weight:600">🛒 온라인 판매처 찾기 <span class="muted" style="font-weight:400">— 누르면 쇼핑몰 검색 결과가 새 창으로 열려요</span></div>
+      <div class="shops"><div class="head">품번 그대로 <b>${esc(code)}</b></div><div class="head">색상 표기 뺀 <b>${esc(baseCode(code))}</b></div>
+        ${shopGrid(code, baseCode(code))}</div>
+    </div></div>`;
+
+  // 최근 12 · 6 · 3개월 (이번 달 포함)
+  const now=new Date(), toY=ymdOf(isoOf(now));
+  recent.innerHTML=[12,6,3].map(n=>{
+    const a=new Date(now.getFullYear(), now.getMonth()-(n-1), 1);
+    const rs=salesRows(code, ymdOf(isoOf(a)), toY); const qq=rs.reduce((s,r)=>s+r[2],0), aa=rs.reduce((s,r)=>s+r[3],0);
+    return `<section class="panel"><h4>최근 ${n}개월 (${isoOf(a).slice(0,7)} ~ 오늘)</h4>
+      <div class="big" style="margin-top:6px">${fmt(qq)}<small> 개</small></div>
+      <div class="muted">월평균 ${(qq/n).toFixed(qq/n<100?2:0)} · 금액 ${won(aa)} · 평균 ${qq?won(aa/qq):"-"}/개</div>${rankHtml(rankOf(rs))}</section>`;
+  }).join("");
 }
 $("btnSalesGo").onclick=renderSales;
 $("salesCode").addEventListener("keydown",e=>{ if(e.key==="Enter") renderSales(); });
+$("exGroup").onchange=()=>{ if($("salesCode").value) renderSales(); };
+function renderSalesBasis(){
+  $("salesBasis").textContent = sx ? `판매현황 기준 — 마지막 판매일 ${erp?.meta.endDate||"-"} · 거래처 ${sx.cust.length}곳 · 품목 ${Object.keys(sx.by).length.toLocaleString()}개. 그룹사 제외를 켜면 플로우텍과의 거래를 뺀 값이에요.`
+                                   : "ERP 데이터를 불러오면 판매 내역이 여기에 연결돼요.";
+}
+setRange("thisYear");
 
 // =====================================================================
 // 9. 시작
 // =====================================================================
-function renderAll(){ renderStatus(); renderReq(); renderNeed(); }
+function renderAll(){ renderStatus(); renderReq(); renderNeed(); renderSalesBasis(); }
 loadAll(); resetForm(); renderAll();
 </script>
 </body>
