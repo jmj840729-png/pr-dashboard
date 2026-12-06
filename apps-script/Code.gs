@@ -4,7 +4,7 @@
  * 이 코드는 구글 시트의 [확장 프로그램] → [Apps Script]에 붙여넣어 씁니다.
  * - 대시보드에서 보낸 구매요청을 'requests' 시트에 저장합니다.
  * - 새 요청이 들어오면 요청 1건마다 ERP 구매입력 양식 엑셀 파일을 만들어 저장합니다.
- *   내 드라이브 "구매요청_업체별/업체명" 폴더에 "발주날짜_번호_품번.xlsx" (예: 20261206_001_717040.0.xlsx)
+ *   내 드라이브 "구매요청/발주날짜" 폴더에 "발주날짜_번호_품번.xlsx" (예: 20261206_001_717040.0.xlsx)
  * - NOTIFY_EMAIL 을 넣으면 메일로 알리고, 만든 엑셀 파일을 첨부합니다.
  * - TEAMS_WEBHOOK 을 넣으면 팀즈 채널에도 알림 카드를 올립니다. (선택)
  */
@@ -18,7 +18,7 @@ const TPL_MANAGER = "";       // 담당자
 const TPL_WAREHOUSE = "";     // 입고창고
 const TPL_TRADE_TYPE = "";    // 거래유형
 const TPL_FX_CURRENCY = "USD"; // 해외 업체 통화
-const FOLDER_NAME = "구매요청_업체별";
+const FOLDER_NAME = "구매요청";   // 이 폴더 안에 날짜별 폴더(예: 20261206)를 만들어 저장
 // ===================================================================
 
 const SHEET = "requests";
@@ -84,7 +84,7 @@ function doPost(e) {
       const items = Array.isArray(body.items) ? body.items : [body.item];
       items.forEach(o => sh.appendRow(rowOf_(o)));
       SpreadsheetApp.flush();
-      const saved = saveBySupplier_(items);   // 업체별 구매입력 파일에 추가
+      const saved = saveBySupplier_(items);   // 날짜 폴더에 구매입력 엑셀 파일 저장
       try { notify_(items, saved); } catch (err) { console.error("알림 실패: " + err); }  // 알림이 실패해도 저장은 유지
     } else if (body.action === "update") {
       const r = ids.indexOf(Number(body.item.id));
@@ -101,16 +101,16 @@ function doPost(e) {
   }
 }
 
-// ---------- 업체별 구매입력 파일 ----------
+// ---------- 구매입력 엑셀 파일 (ERP 업로드용) ----------
 const isOverseas_ = n => !!n && (!/[가-힣]/.test(n) || /수입/.test(n));
 
 function folder_() {
   const it = DriveApp.getFoldersByName(FOLDER_NAME);
   return it.hasNext() ? it.next() : DriveApp.createFolder(FOLDER_NAME);
 }
-// 업체 폴더 찾기 (구매요청_업체별/업체명, 없으면 새로 만듦)
-function supplierFolder_(sup) {
-  const root = folder_(), name = sup || "업체미정";
+// 날짜 폴더 찾기 (구매요청/20261206, 없으면 새로 만듦)
+function dayFolder_(day) {
+  const root = folder_(), name = day;
   const it = root.getFoldersByName(name);
   return it.hasNext() ? it.next() : root.createFolder(name);
 }
@@ -132,7 +132,7 @@ function tplRow_(o, day) {
           ovs ? TPL_FX_CURRENCY : "", ovs && rate ? rate : "", "", String(o.code), o.name, "", qty, price || "",
           ovs ? Math.round(qty * price * 100) / 100 : "", price ? supply : "", price ? (ovs ? 0 : Math.round(supply * 0.1)) : "", memo];
 }
-// 요청 1건마다 엑셀 파일 1개: 구매요청_업체별/업체명/발주날짜_번호_품번.xlsx
+// 요청 1건마다 엑셀(.xlsx) 파일 1개: 구매요청/발주날짜/발주날짜_번호_품번.xlsx
 function saveBySupplier_(items) {
   const day = Utilities.formatDate(new Date(), "Asia/Seoul", "yyyyMMdd");
   return items.map(o => {
@@ -145,7 +145,7 @@ function saveBySupplier_(items) {
     SpreadsheetApp.flush();
     const blob = exportXlsx_(tmp, fileName + ".xlsx");
     DriveApp.getFileById(tmp.getId()).setTrashed(true);
-    const file = supplierFolder_(o.sup).createFile(blob);
+    const file = dayFolder_(day).createFile(blob);
     return { sup: o.sup || "업체미정", name: fileName + ".xlsx", file, blob };
   });
 }
@@ -160,7 +160,7 @@ function notify_(items, saved) {
     const html = `<p>구매요청 <b>${items.length}건</b>이 접수돼 ERP 구매입력 양식 파일로 저장됐어요.</p>
       <table border="1" cellpadding="6" style="border-collapse:collapse;font-size:13px">
       <tr style="background:#eef3f6"><th>구매업체</th><th>요청팀</th><th>품목코드</th><th>품명</th><th>수량</th><th>단가</th><th>입고요청일</th><th>요청자</th></tr>${rows}</table>
-      <p>드라이브 "${FOLDER_NAME}" 폴더에 저장한 파일 (첨부): ${saved.map(x => `<a href="${x.file.getUrl()}">${esc_(x.sup)}/${esc_(x.name)}</a>`).join(" · ")}
+      <p>드라이브 "${FOLDER_NAME}/${saved[0].name.slice(0, 8)}" 폴더에 저장한 파일 (첨부): ${saved.map(x => `<a href="${x.file.getUrl()}">${esc_(x.name)}</a> (${esc_(x.sup)})`).join(" · ")}
       ${DASHBOARD_URL ? `<br><a href="${DASHBOARD_URL}">대시보드 열기</a>` : ""}</p>`;
     MailApp.sendEmail({
       to: NOTIFY_EMAIL,
